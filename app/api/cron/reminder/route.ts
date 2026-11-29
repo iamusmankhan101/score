@@ -14,6 +14,7 @@ import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { activeWhatsAppCredential, isFakePlaceholderPhone, type WhatsAppProviderConfig, ycloudConfigOf } from "@/lib/whatsapp-provider";
 import { appointmentStartMs, isWithinSalonHours, nextSalonOpenMs, timezoneFromSettings, type SalonHoursDay } from "@/lib/appointment-time";
+import { enqueueBridalForUser, ensureWinbackTables } from "@/lib/winback-queue";
 
 const MINUTE_MS = 60 * 1000;
 const REMINDER_TARGET_GRACE_MS = 75 * MINUTE_MS;
@@ -201,7 +202,7 @@ function reminderScheduledAt(baseMs: number, settings: Record<string, unknown>, 
 async function runReminderCron() {
   const now = new Date();
 
-  let queued = 0, skipped = 0;
+  let queued = 0, skipped = 0, bridal = 0;
   let scheduleDelayMs = 0;
 
   const settingsRows = await db.execute(
@@ -236,6 +237,10 @@ async function runReminderCron() {
       // Master "WhatsApp Automation" toggle in Account settings — when off, all
       // automated sends must stop, not just autoReminder.
       if (s?.wasender?.enabled === false) continue;
+      // Bridal prep has its own switch (wasender.autoBridal), independent of appointment reminders.
+      if (activeWhatsAppCredential(providerConfig)) {
+        try { bridal += (await enqueueBridalForUser(userId)).queued; } catch (e) { console.error("[reminder] bridal for", userId, e); }
+      }
       if (!activeWhatsAppCredential(providerConfig) || autoReminder === false || !notificationsEnabled || !template) continue;
 
       const apptRow = await db.execute({
@@ -303,7 +308,7 @@ async function runReminderCron() {
     }
   }
 
-  return { queued, skipped };
+  return { queued, skipped, bridal };
 }
 
 export async function GET(req: NextRequest) {
@@ -312,6 +317,7 @@ export async function GET(req: NextRequest) {
   }
   try {
     await ensureTables();
+    await ensureWinbackTables();
     const result = await runReminderCron();
     console.log("[reminder] cron complete:", result);
     return Response.json({ ok: true, ...result });

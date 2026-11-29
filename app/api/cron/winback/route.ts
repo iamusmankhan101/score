@@ -12,7 +12,7 @@
 import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { activeWhatsAppCredential, type WhatsAppProviderConfig, ycloudConfigOf } from "@/lib/whatsapp-provider";
-import { ensureWinbackTables, enqueueWinbackForUser, enqueueRebookForUser, enqueueBridalForUser, enqueueSeasonalForUser } from "@/lib/winback-queue";
+import { ensureWinbackTables, enqueueWinbackForUser, enqueueRebookForUser, enqueueSeasonalForUser } from "@/lib/winback-queue";
 
 function authorized(req: NextRequest): boolean {
   const secret = process.env.CRON_SECRET;
@@ -30,7 +30,6 @@ async function runWinbackCron() {
   let queued = 0;
   let skipped = 0;
   let rebooks = 0;
-  let bridal = 0;
   let seasonal = 0;
 
   for (const row of settingsRows.rows) {
@@ -51,8 +50,7 @@ async function runWinbackCron() {
 
       // Rebooking reminders ride on this daily scan but have their own switch (wasender.autoRebook).
       rebooks += (await enqueueRebookForUser(userId)).queued;
-      // Bridal prep (wasender.autoBridal) and seasonal offers (each offer's own switch) ride along too.
-      bridal += (await enqueueBridalForUser(userId)).queued;
+      // Seasonal offers (each offer's own switch) ride along too. Bridal prep runs hourly, from /api/cron/reminder.
       seasonal += (await enqueueSeasonalForUser(userId)).queued;
       if (settings?.winback?.autoWinback !== true) continue;
 
@@ -67,7 +65,7 @@ async function runWinbackCron() {
     }
   }
 
-  return { salons, eligible, queued, skipped, rebooks, bridal, seasonal };
+  return { salons, eligible, queued, skipped, rebooks, seasonal };
 }
 
 export async function GET(req: NextRequest) {

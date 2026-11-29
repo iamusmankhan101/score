@@ -13,7 +13,7 @@ import { isFakePlaceholderPhone } from "./whatsapp-provider";
 import { summarizeWinbackAudience, resolveWinbackConfig, todaysWinbackCap, winbackTemplateVars, type WinbackAppointment, type WinbackClient, type WinbackInvoice } from "./winback";
 import { appointmentStartMs, isWithinSalonHours, nextSalonOpenMs, timezoneFromSettings, type SalonHoursDay } from "./appointment-time";
 import { findRebookDue, rebookTemplateVars, REBOOK_DEFAULT_TEMPLATE, type RebookAppointment, type RebookClient, type RebookInvoice, type RebookService } from "./rebook";
-import { BRIDAL_DAY_BEFORE_TEMPLATE, BRIDAL_SKINCARE_TEMPLATE, bridalTemplateVars, findBridalDue } from "./bridal";
+import { BRIDAL_DAY_BEFORE_TEMPLATE, BRIDAL_SKINCARE_TEMPLATE, bridalTemplateVars, findBridalDue, type BridalSent } from "./bridal";
 import { activeOffers, seasonalAudience, type SeasonalOffer } from "./seasonal";
 import type { Appointment } from "./types";
 
@@ -409,8 +409,9 @@ function salonToday(settings: Record<string, unknown>, nowMs: number): string {
 }
 
 /**
- * Queue bridal prep WhatsApps (lib/bridal.ts) for one salon. Runs from the daily
- * /api/cron/winback scan; the row id carries the step, so each goes out once.
+ * Queue bridal prep WhatsApps (lib/bridal.ts) for one salon. Runs from the
+ * hourly /api/cron/reminder scan, so a booking made late still catches up the
+ * same day; the row id carries the step, so each goes out once.
  */
 export async function enqueueBridalForUser(userId: string, nowMs = Date.now()): Promise<{ queued: number }> {
   const settings = await loadSalonSettings(userId);
@@ -418,13 +419,32 @@ export async function enqueueBridalForUser(userId: string, nowMs = Date.now()): 
   const wasender = settings.wasender as Record<string, unknown> | undefined;
   if (wasender?.enabled === false || wasender?.autoBridal === false) return { queued: 0 };
 
-  const due = findBridalDue(await loadEntity<Appointment>(userId, "appointments"), salonToday(settings, nowMs));
+  const appointments = await loadEntity<Appointment>(userId, "appointments");
+  if (!appointments.some((a) => a.bridal)) return { queued: 0 };
+  const today = salonToday(settings, nowMs);
+  const dayStart = new Date(appointmentStartMs(today, "00:00", timezoneFromSettings(settings)) ?? nowMs - DAY_MS).toISOString();
+  // What's already been queued per booking, and whether anything went to it today.
+  const rows = await db.execute({
+    sql: "SELECT id, created_at FROM wa_booking_send_queue WHERE user_id = ? AND kind = 'bridal'",
+    args: [userId],
+  });
+  const sent = new Map<string, BridalSent>();
+  for (const r of rows.rows) {
+    const m = /^bridal_(.+)_(skincare-\d+|day-before)$/.exec(String(r.id));
+    if (!m) continue;
+    const entry = sent.get(m[1]) ?? { steps: new Set<string>(), today: false };
+    entry.steps.add(m[2]);
+    if (String(r.created_at) >= dayStart) entry.today = true;
+    sent.set(m[1], entry);
+  }
+
+  const due = findBridalDue(appointments, today, sent);
   if (due.length === 0) return { queued: 0 };
   const clients = await loadEntity<{ id: string; phone?: string; whatsappOptedOut?: boolean }>(userId, "clients");
   const whatsapp = settings.whatsapp as Record<string, string> | undefined;
   const salonName = (settings.salon as { name?: string } | undefined)?.name || "Your Salon";
   const createdAt = new Date(nowMs).toISOString();
-  let cursor = nowMs + randBetween(WINBACK_FIRST_SEND_MIN_MS, WINBACK_FIRST_SEND_MAX_MS);
+  let cursor = nowMs + randBetween(5 * MINUTE_MS, 15 * MINUTE_MS);
   let queued = 0;
   for (const d of due) {
     const client = clients.find((c) => c.id === d.appt.clientId);

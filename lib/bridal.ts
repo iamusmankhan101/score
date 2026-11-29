@@ -14,9 +14,8 @@ export const BRIDAL_SKINCARE_TEMPLATE =
 export const BRIDAL_DAY_BEFORE_TEMPLATE =
   "Hi {{name}}! Tomorrow is your big day 💍\nVenue: {{venue}}\nReporting time: {{reporting_time}}\nPlease come with clean, moisturised skin and bring your outfit and jewellery. — {{salon_name}}";
 
-/** Skincare milestones (days before). A missed run still catches up within this many days. */
+/** Skincare milestones (days before the event). */
 export const SKINCARE_DAYS = [30, 15, 7];
-const CATCHUP_DAYS = 2;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const DONE = new Set(["completed", "cancelled", "no-show"]);
 
@@ -27,21 +26,34 @@ export interface BridalDue {
   daysLeft: number;
 }
 
+/** What has already been queued for one booking: its steps, and whether anything went today. */
+export interface BridalSent { steps: Set<string>; today: boolean }
+
 export function daysBetween(today: string, date: string): number {
   return Math.round((Date.parse(`${date}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / DAY_MS);
 }
 
-/** Bridal prep messages due today (YYYY-MM-DD). Multi-day bookings count from their first day. */
-export function findBridalDue(appointments: Appointment[], today: string): BridalDue[] {
+/**
+ * The bridal prep message due now (YYYY-MM-DD) for each booking — at most one
+ * per booking per day. A booking made late (say 10 days out) catches up on the
+ * skincare reminders it missed, one a day, in order; the day-before message
+ * always wins its own day. Multi-day bookings count from their first day.
+ */
+export function findBridalDue(appointments: Appointment[], today: string, sent: Map<string, BridalSent> = new Map()): BridalDue[] {
   const due: BridalDue[] = [];
   for (const appt of appointments) {
     if (!appt.bridal || DONE.has(appt.status) || (appt.dayNumber ?? 1) > 1) continue;
+    const done = sent.get(appt.id);
+    if (done?.today) continue;
     const daysLeft = daysBetween(today, appt.date);
-    if (daysLeft === 1) { due.push({ appt, step: "day-before", daysLeft }); continue; }
+    if (daysLeft < 1) continue;
+    if (daysLeft === 1) {
+      if (!done?.steps.has("day-before")) due.push({ appt, step: "day-before", daysLeft });
+      continue;
+    }
     if (appt.bridal.skincareReminders === false) continue;
-    // The closest milestone not yet passed by more than the catch-up window.
-    const m = SKINCARE_DAYS.find((d) => daysLeft <= d && daysLeft > d - 1 - CATCHUP_DAYS);
-    if (m && daysLeft > 1) due.push({ appt, step: `skincare-${m}`, daysLeft });
+    const m = SKINCARE_DAYS.find((d) => daysLeft <= d && !done?.steps.has(`skincare-${d}`));
+    if (m) due.push({ appt, step: `skincare-${m}`, daysLeft });
   }
   return due;
 }
