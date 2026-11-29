@@ -6,7 +6,7 @@ import { getSalonInvoices, revenueAmount } from "@/lib/salon-invoices";
 import type { Client } from "@/lib/types";
 import {
   getTier, TIER_META, nextTierThreshold, pointsToRupees,
-  getClientHistory, adjustPoints, redeemPoints,
+  getClientHistory, adjustPoints, redeemPoints, adjustStamps, redeemStamps, stampsOn, stampCardSize,
   type LoyaltySettings, type LoyaltyReward,
 } from "@/lib/loyalty";
 import { settingsStore, saveSettings } from "@/lib/settings-store";
@@ -258,6 +258,9 @@ function ClientModal({
   const [adjType, setAdjType] = useState<"add" | "redeem">("add");
   const [adjPts, setAdjPts]   = useState("");
   const [adjNote, setAdjNote] = useState("");
+  const stampCard = stampsOn(settings);
+  const [adjUnit, setAdjUnit] = useState<"points" | "stamps">("points");
+  const unitWord = adjUnit === "stamps" ? "Stamps" : "Points";
   const [saving, setSaving]   = useState(false);
   const [copied, setCopied]   = useState(false);
   const [walletMsg, setWalletMsg] = useState("");
@@ -317,7 +320,11 @@ function ClientModal({
     setSaving(true);
     const clients = getStoredClients();
     let updated: Client;
-    if (adjType === "add") {
+    if (adjUnit === "stamps") {
+      updated = adjType === "add"
+        ? adjustStamps(client, pts, adjNote || "Manual adjustment")
+        : redeemStamps(client, pts, adjNote || "Manual redemption");
+    } else if (adjType === "add") {
       updated = adjustPoints(client, pts, adjNote || "Manual adjustment");
     } else {
       updated = redeemPoints(client, pts, adjNote || "Manual redemption");
@@ -389,6 +396,23 @@ function ClientModal({
         <div style={{ overflowY: "auto", flex: 1, padding: "16px 24px 24px" }}>
           {tab === "overview" && (
             <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+              {stampCard && (
+                <div style={{ background: "#f7f7fb", borderRadius: 12, padding: "12px 14px" }}>
+                  <div style={{ fontSize: 12, fontWeight: 700, color: "#1a1a2e", marginBottom: 8 }}>
+                    Stamp card · {Math.min(client.loyaltyStamps ?? 0, stampCardSize(settings))}/{stampCardSize(settings)}
+                  </div>
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                    {Array.from({ length: stampCardSize(settings) }, (_, i) => (
+                      <span key={i} style={{ width: 22, height: 22, borderRadius: "50%", display: "grid", placeItems: "center", fontSize: 11,
+                        background: i < (client.loyaltyStamps ?? 0) ? "#FBBF24" : "transparent", color: "#4D1E98",
+                        border: i < (client.loyaltyStamps ?? 0) ? "none" : "1.5px dashed #c8c8d8" }}>{i < (client.loyaltyStamps ?? 0) ? "★" : ""}</span>
+                    ))}
+                  </div>
+                  {(client.loyaltyStamps ?? 0) >= stampCardSize(settings) && (
+                    <div style={{ fontSize: 11, color: "#059669", fontWeight: 700, marginTop: 6 }}>Card full — the free service can be redeemed at the POS.</div>
+                  )}
+                </div>
+              )}
               {next && (
                 <div style={{ background: "#f7f7fb", borderRadius: 12, padding: "12px 14px" }}>
                   <div style={{ fontSize: 12, fontWeight: 700, color: "#1a1a2e", marginBottom: 8 }}>
@@ -440,7 +464,7 @@ function ClientModal({
                     fontSize: 14, fontWeight: 800,
                     color: tx.points > 0 ? "#059669" : "#dc2626",
                   }}>
-                    {tx.points > 0 ? "+" : ""}{tx.points} pts
+                    {tx.points > 0 ? "+" : ""}{tx.points} {tx.unit === "stamp" ? (Math.abs(tx.points) === 1 ? "stamp" : "stamps") : "pts"}
                   </div>
                 </div>
               ))}
@@ -449,6 +473,16 @@ function ClientModal({
 
           {tab === "adjust" && (
             <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+              {stampCard && (
+                <div style={{ display: "flex", gap: 6, background: "#f0f0f8", borderRadius: 10, padding: 4 }}>
+                  {(["points", "stamps"] as const).map((u) => (
+                    <button key={u} onClick={() => setAdjUnit(u)} style={{
+                      flex: 1, padding: "7px", borderRadius: 8, border: "none", cursor: "pointer", fontWeight: 700, fontSize: 12, textTransform: "capitalize",
+                      background: adjUnit === u ? "#fff" : "transparent", color: adjUnit === u ? "#7C3AED" : "#5a5a7a",
+                    }}>{u}</button>
+                  ))}
+                </div>
+              )}
               <div style={{ display: "flex", gap: 8 }}>
                 {(["add", "redeem"] as const).map((t) => (
                   <button key={t} onClick={() => setAdjType(t)} style={{
@@ -459,12 +493,12 @@ function ClientModal({
                     display: "flex", alignItems: "center", justifyContent: "center", gap: 6,
                   }}>
                     {t === "add" ? <Plus size={14} /> : <Minus size={14} />}
-                    {t === "add" ? "Add Points" : "Redeem Points"}
+                    {t === "add" ? `Add ${unitWord}` : `Redeem ${unitWord}`}
                   </button>
                 ))}
               </div>
               <input
-                type="number" min={1} placeholder="Points"
+                type="number" min={1} placeholder={unitWord}
                 value={adjPts} onChange={(e) => setAdjPts(e.target.value)}
                 style={{ padding: "10px 12px", borderRadius: 10, border: "1.5px solid #e8e8f0", fontSize: 14, fontWeight: 600, outline: "none" }}
               />
@@ -473,7 +507,7 @@ function ClientModal({
                 value={adjNote} onChange={(e) => setAdjNote(e.target.value)}
                 style={{ padding: "10px 12px", borderRadius: 10, border: "1.5px solid #e8e8f0", fontSize: 14, outline: "none" }}
               />
-              {adjType === "redeem" && adjPts && (
+              {adjType === "redeem" && adjPts && adjUnit === "points" && (
                 <div style={{ background: "#fef3c7", borderRadius: 10, padding: "10px 14px", fontSize: 13, color: "#92400e", fontWeight: 600 }}>
                   Redeeming {adjPts} pts = {fmt(pointsToRupees(parseInt(adjPts) || 0, settings.rupeePerPoint))} discount
                 </div>
@@ -484,7 +518,7 @@ function ClientModal({
                 fontWeight: 700, fontSize: 14,
                 opacity: !adjPts ? 0.5 : 1,
               }}>
-                {adjType === "add" ? "Add Points" : "Redeem Points"}
+                {adjType === "add" ? `Add ${unitWord}` : `Redeem ${unitWord}`}
               </button>
             </div>
           )}
@@ -599,6 +633,7 @@ function RewardsEditor({ rewards, onChange }: { rewards: LoyaltyReward[]; onChan
 function SettingsPanel({ onClose }: { onClose: () => void }) {
   const s = settingsStore.loyalty as LoyaltySettings;
   const [form, setForm] = useState({ ...s });
+  const stampServices = useMemo(() => getStoredServices().filter((x) => x.isActive !== false), []);
   const [saved, setSaved] = useState(false);
 
   function save() {
@@ -650,58 +685,8 @@ function SettingsPanel({ onClose }: { onClose: () => void }) {
             </div>
           </div>
 
-          {/* Stamp card mode */}
-          <div style={{ padding: "12px 16px", background: "#f7f7fb", borderRadius: 12, display: "flex", flexDirection: "column", gap: 12 }}>
-            <div>
-              <div style={{ fontSize: 14, fontWeight: 700, color: "#1a1a2e" }}>How clients collect rewards</div>
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginTop: 8 }}>
-                {([[false, "Points", "e.g. 1 pt per Rs. 100"], [true, "Stamp card", "e.g. 1 stamp per Rs. 500"]] as const).map(([stamp, label, hint]) => {
-                  const on = !!form.stampCard === stamp;
-                  return (
-                    <button key={label} type="button"
-                      onClick={() => setForm((f) => {
-                        if (!!f.stampCard === stamp) return f;
-                        // Each mode keeps its own earning rate, so switching back restores it.
-                        return stamp
-                          ? { ...f, stampCard: true, savedPointsRate: f.pointsPerRupee, pointsPerRupee: f.savedStampRate || 1 / 500, stampsPerCard: f.stampsPerCard || 10 }
-                          : { ...f, stampCard: false, savedStampRate: f.pointsPerRupee, pointsPerRupee: f.savedPointsRate || 0.01 };
-                      })}
-                      style={{ padding: "10px 12px", borderRadius: 10, cursor: "pointer", textAlign: "left",
-                        border: `1.5px solid ${on ? "#7C3AED" : "#e8e8f0"}`, background: on ? "#f3eefe" : "#fff" }}>
-                      <div style={{ fontSize: 13, fontWeight: 800, color: on ? "#7C3AED" : "#1a1a2e" }}>{label}</div>
-                      <div style={{ fontSize: 11, color: "#9898b0" }}>{hint}</div>
-                    </button>
-                  );
-                })}
-              </div>
-              {form.stampCard !== !!s.stampCard && (
-                <div style={{ fontSize: 11, color: "#92400e", background: "#fffbeb", borderRadius: 8, padding: "6px 10px", marginTop: 8 }}>
-                  Clients keep their current balance as-is (e.g. 120 points become 120 stamps). Adjust balances on the leaderboard if needed.
-                </div>
-              )}
-            </div>
-            {form.stampCard && (
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-                <label style={{ fontSize: 12, fontWeight: 700, color: "#5a5a7a" }}>
-                  Bill amount for 1 stamp (Rs.)
-                  <input type="number" step="50" min="1" value={form.pointsPerRupee > 0 ? Math.round(1 / form.pointsPerRupee) : ""}
-                    onChange={(e) => { const rs = parseFloat(e.target.value) || 0; setForm((f) => ({ ...f, pointsPerRupee: rs > 0 ? 1 / rs : 0 })); }}
-                    style={{ ...INPUT, marginTop: 6 }} />
-                </label>
-                <label style={{ fontSize: 12, fontWeight: 700, color: "#5a5a7a" }}>
-                  Stamps to fill the card
-                  <input type="number" step="1" min="1" value={form.stampsPerCard ?? 10}
-                    onChange={F("stampsPerCard", true)} style={{ ...INPUT, marginTop: 6 }} />
-                </label>
-                <div style={{ gridColumn: "1 / -1", fontSize: 11, color: "#9898b0" }}>
-                  e.g. 500 and 10 = one stamp per Rs. 500 bill, any service. Add the free service below under rewards, costing {form.stampsPerCard ?? 10} stamps.
-                </div>
-              </div>
-            )}
-          </div>
-
           {/* Earning rate */}
-          {!form.stampCard && <div>
+          <div>
             <label style={{ fontSize: 12, fontWeight: 700, color: "#5a5a7a", display: "block", marginBottom: 6 }}>
               Points per Rupee spent
             </label>
@@ -713,7 +698,7 @@ function SettingsPanel({ onClose }: { onClose: () => void }) {
             <div style={{ fontSize: 11, color: "#9898b0", marginTop: 4 }}>
               e.g. 0.01 = 1 pt per Rs. 100 · 0.1 = 1 pt per Rs. 10
             </div>
-          </div>}
+          </div>
 
           {/* Redemption value */}
           <div>
@@ -745,23 +730,58 @@ function SettingsPanel({ onClose }: { onClose: () => void }) {
             </div>
           </div>
 
-          {/* Welcome gift */}
+          {/* Welcome gift (points) */}
           <div>
             <label style={{ fontSize: 12, fontWeight: 700, color: "#5a5a7a", display: "block", marginBottom: 6 }}>
-              Welcome gift for new clients ({form.stampCard ? "stamps" : "points"})
+              Welcome points for new clients
             </label>
-            <input
-              type="number" step="1" min="0" value={form.welcomeBonus ?? 0}
-              onChange={F("welcomeBonus", true)}
-              style={INPUT}
-            />
+            <input type="number" step="1" min="0" value={form.welcomeBonus ?? 0} onChange={F("welcomeBonus", true)} style={INPUT} />
             <div style={{ fontSize: 11, color: "#9898b0", marginTop: 4 }}>
-              e.g. 2 — a new client starts with 2 free {form.stampCard ? "stamps" : "points"} on their first paid visit, so their card never looks empty. 0 = off.
+              Given once, on a new client&rsquo;s first paid visit. 0 = off.
             </div>
           </div>
 
           {/* Free-service rewards */}
           <RewardsEditor rewards={form.rewards ?? []} onChange={(rewards) => setForm((f) => ({ ...f, rewards }))} />
+
+          {/* Stamp card — runs alongside points, with its own balance */}
+          <div style={{ borderTop: "1px solid #f0f0f8", paddingTop: 14, display: "flex", flexDirection: "column", gap: 12 }}>
+            <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, cursor: "pointer" }}>
+              <span>
+                <span style={{ display: "block", fontSize: 14, fontWeight: 700, color: "#1a1a2e" }}>Stamp card</span>
+                <span style={{ display: "block", fontSize: 12, color: "#9898b0" }}>Runs alongside points, with its own balance. Clients see their stamps on their card and on the WhatsApp receipt.</span>
+              </span>
+              <input type="checkbox" checked={!!form.stampCard}
+                onChange={(e) => setForm((f) => ({ ...f, stampCard: e.target.checked }))}
+                style={{ width: 18, height: 18, accentColor: "#7C3AED", flexShrink: 0 }} />
+            </label>
+            {form.stampCard && (
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+                <label style={LBL}>
+                  Bill amount for 1 stamp (Rs.)
+                  <input type="number" step="50" min="1" value={form.stampEvery ?? 500} onChange={F("stampEvery", true)} style={{ ...INPUT, marginTop: 6 }} />
+                </label>
+                <label style={LBL}>
+                  Stamps to fill the card
+                  <input type="number" step="1" min="1" value={form.stampsPerCard ?? 10} onChange={F("stampsPerCard", true)} style={{ ...INPUT, marginTop: 6 }} />
+                </label>
+                <label style={LBL}>
+                  Full card gets a free
+                  <select value={form.stampServiceId ?? ""} onChange={(e) => setForm((f) => ({ ...f, stampServiceId: e.target.value || undefined }))} style={{ ...INPUT, marginTop: 6 }}>
+                    <option value="">Choose a service…</option>
+                    {stampServices.map((svc) => <option key={svc.id} value={svc.id}>{svc.name}</option>)}
+                  </select>
+                </label>
+                <label style={LBL}>
+                  Welcome stamps for new clients
+                  <input type="number" step="1" min="0" value={form.welcomeStamps ?? 0} onChange={F("welcomeStamps", true)} style={{ ...INPUT, marginTop: 6 }} />
+                </label>
+                <div style={{ gridColumn: "1 / -1", fontSize: 11, color: "#9898b0" }}>
+                  e.g. Rs. 500 and 10 stamps = one stamp per Rs. 500 of each bill, any service; 10 stamps = the free service, redeemed at the POS. Welcome stamps (e.g. 2) are given once, on a new client&rsquo;s first paid visit.
+                </div>
+              </div>
+            )}
+          </div>
 
           {/* Tier thresholds */}
           <div style={{ borderTop: "1px solid #f0f0f8", paddingTop: 14 }}>
@@ -1105,3 +1125,4 @@ export default function LoyaltyPage() {
 }
 
 const INPUT: React.CSSProperties = { width: "100%", padding: "10px 12px", borderRadius: 10, border: "1.5px solid #e8e8f0", fontSize: 14, outline: "none", boxSizing: "border-box" };
+const LBL: React.CSSProperties = { fontSize: 12, fontWeight: 700, color: "#5a5a7a" };

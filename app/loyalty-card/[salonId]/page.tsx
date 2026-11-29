@@ -102,6 +102,8 @@ export default function PublicLoyaltyCardPage({ params }: { params: Promise<{ sa
   const tier = data?.card?.tier || "none";
   const tierMeta = TIER_META[tier];
   const stampSize = data?.settings?.stampCard ? Math.max(1, Math.floor(Number(data.settings.stampsPerCard) || 10)) : 0;
+  const stamps = data?.client?.loyaltyStamps ?? 0;
+  const stampRewardName = publicServices.find((x) => x.id === data?.settings?.stampServiceId)?.name ?? "reward";
 
   return (
     <>
@@ -191,7 +193,7 @@ export default function PublicLoyaltyCardPage({ params }: { params: Promise<{ sa
                     <div style={{ fontSize: 18, fontWeight: 900 }}>{data?.client?.name || "Not claimed yet"}</div>
                   </div>
                   <div style={{ textAlign: "right" }}>
-                    <div style={{ fontSize: 12, opacity: 0.7 }}>{stampSize ? "Stamps" : "Points"}</div>
+                    <div style={{ fontSize: 12, opacity: 0.7 }}>Points</div>
                     <div style={{ fontSize: 24, fontWeight: 900 }}>{data?.card?.balance ?? 0}</div>
                   </div>
                 </div>
@@ -259,14 +261,14 @@ export default function PublicLoyaltyCardPage({ params }: { params: Promise<{ sa
                   </div>
                   <Award size={30} />
                 </div>
-                {stampSize > 0 ? (
+                {stampSize > 0 && (
                   <div style={{ padding: 16 }}>
                     <div style={{ color: "#9898b0", fontSize: 11, fontWeight: 800, marginBottom: 10 }}>
-                      STAMPS · {Math.min(data.card.balance, stampSize)}/{stampSize}
+                      STAMPS · {Math.min(stamps, stampSize)}/{stampSize}
                     </div>
                     <div style={{ display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: 10 }}>
                       {Array.from({ length: stampSize }, (_, i) => {
-                        const filled = i < data.card!.balance;
+                        const filled = i < stamps;
                         return (
                           <div key={i} style={{ aspectRatio: "1", borderRadius: "50%", display: "grid", placeItems: "center", fontSize: 14, fontWeight: 900,
                             background: filled ? "#FBBF24" : "transparent", color: filled ? "#4D1E98" : "#b8b8cc",
@@ -277,10 +279,10 @@ export default function PublicLoyaltyCardPage({ params }: { params: Promise<{ sa
                       })}
                     </div>
                     <div style={{ marginTop: 12, fontSize: 13, fontWeight: 800, color: "#4D1E98" }}>
-                      {data.card.balance >= stampSize ? "🎁 Card full! Your free reward is ready." : `Just ${stampSize - data.card.balance} more for your free reward!`}
+                      {stamps >= stampSize ? `🎁 Card full! Your free ${stampRewardName} is ready.` : `Just ${stampSize - stamps} more for your free ${stampRewardName}!`}
                     </div>
                   </div>
-                ) : (
+                )}
                 <div style={{ padding: 16, display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
                   <div>
                     <div style={{ color: "#9898b0", fontSize: 11, fontWeight: 800 }}>POINTS</div>
@@ -291,7 +293,6 @@ export default function PublicLoyaltyCardPage({ params }: { params: Promise<{ sa
                     <div style={{ color: "#059669", fontSize: 24, fontWeight: 900 }}>{fmt(data.card.redeemableValue)}</div>
                   </div>
                 </div>
-                )}
                 <div style={{ padding: "0 16px 16px" }} className="lc-wallet-row" >
                   <button disabled style={{ border: "1px solid #6b6b8a", background: "#6b6b8a", color: "#fff", borderRadius: 12, padding: "11px 10px", fontSize: 12, fontWeight: 900, display: "flex", alignItems: "center", justifyContent: "center", gap: 7, cursor: "not-allowed", opacity: 0.7 }}>
                     <Smartphone size={15} /> Apple Wallet — Coming Soon
@@ -308,7 +309,7 @@ export default function PublicLoyaltyCardPage({ params }: { params: Promise<{ sa
                 <div style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 15, fontWeight: 900, color: "#1a1a2e", marginBottom: 10 }}>
                   <Gift size={16} color="#7C3AED" /> Your rewards
                 </div>
-                <LoyaltyRewardsList loyalty={publicLoyalty} services={publicServices} balance={data.card.balance} unit={stampSize ? "stamps" : "points"} />
+                <LoyaltyRewardsList loyalty={publicLoyalty} services={publicServices} balance={data.card.balance} />
               </div>
             )}
 

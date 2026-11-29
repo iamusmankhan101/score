@@ -172,6 +172,7 @@ function publicClient(client: Client) {
     name: (client.name || "").trim().split(/\s+/)[0] || "Loyalty Member",
     loyaltyPoints: client.loyaltyPoints ?? 0,
     loyaltyPointsEarned: client.loyaltyPointsEarned ?? 0,
+    loyaltyStamps: client.loyaltyStamps ?? 0,
   };
 }
 

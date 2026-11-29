@@ -172,6 +172,9 @@ export interface Client {
   notes?: string;
   loyaltyPoints?: number;
   loyaltyPointsEarned?: number;
+  /** Stamp card (separate from points): stamps on the card now, and all ever earned. */
+  loyaltyStamps?: number;
+  loyaltyStampsEarned?: number;
   /** Client has opted out of marketing WhatsApp messages (birthday offers, cancellation win-back). Transactional messages (confirmations, reminders) are unaffected. */
   whatsappOptedOut?: boolean;
   /** Aesthetic-clinic medical profile (lib/clinic.ts). Absent for salon clients. */
@@ -180,7 +183,7 @@ export interface Client {
   referredBy?: string;
   /** ISO time that credit was given — set once, so it's never paid twice. */
   referralRewardedAt?: string;
-  /** ISO time the loyalty welcome gift was given — set once. */
+  /** ISO time the loyalty welcome gift (points and/or stamps) was given — set once. */
   welcomeBonusAt?: string;
 }
 
@@ -217,6 +220,8 @@ export interface LoyaltyTransaction {
   note: string;
   date: string;
   appointmentId?: string;
+  /** "stamp" = a stamp-card entry (`points` is then a stamp count). */
+  unit?: "stamp";
 }
 
 export interface BeautyProfile {

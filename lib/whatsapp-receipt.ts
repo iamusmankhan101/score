@@ -2,6 +2,7 @@ import { advanceThanks, isAdvanceInvoice, type SalonInvoice } from "@/lib/salon-
 import { settingsStore } from "@/lib/settings-store";
 import { fillTemplate, normalizePhone } from "@/lib/whatsapp-scheduler";
 import { stampProgressLine, type LoyaltySettings } from "@/lib/loyalty";
+import { getStoredServices } from "@/lib/storage";
 
 export type ReceiptQueueResult = "queued" | "failed" | "skipped";
 
@@ -19,8 +20,9 @@ export function getBookingUrl(): Promise<string> {
 }
 
 /** Stamp-card progress plus a "book next visit" link, for after a sale. "" when stamp mode is off. */
-export async function stampReceiptText(balance: number): Promise<string> {
-  const line = stampProgressLine(balance, settingsStore.loyalty as LoyaltySettings);
+export async function stampReceiptText(stamps: number): Promise<string> {
+  const ls = settingsStore.loyalty as LoyaltySettings;
+  const line = stampProgressLine(stamps, ls, getStoredServices().find((x) => x.id === ls.stampServiceId)?.name);
   if (!line) return "";
   const url = await getBookingUrl();
   return url ? `${line}\nBook your next visit: ${url}` : line;
@@ -35,7 +37,7 @@ export async function stampReceiptText(balance: number): Promise<string> {
  */
 export async function queueInvoiceReceipt(
   invoice: SalonInvoice,
-  client: { name: string; phone?: string; loyaltyPoints?: number },
+  client: { name: string; phone?: string; loyaltyStamps?: number },
   opts: { resend?: boolean } = {},
 ): Promise<ReceiptQueueResult> {
   if (!client.phone) return "skipped";
@@ -56,8 +58,8 @@ export async function queueInvoiceReceipt(
       thankYouText = fillTemplate(thankYouTpl, { name: client.name, salon_name: salon.name });
     }
     // Only a sale that just updated the client's stamps passes their balance.
-    if (!isAdvanceInvoice(invoice) && typeof client.loyaltyPoints === "number") {
-      const stamps = await stampReceiptText(client.loyaltyPoints);
+    if (!isAdvanceInvoice(invoice) && "loyaltyStamps" in client) {
+      const stamps = await stampReceiptText(client.loyaltyStamps ?? 0);
       if (stamps) thankYouText = thankYouText ? `${thankYouText}\n\n${stamps}` : stamps;
     }
   }

@@ -22,17 +22,18 @@ export interface LoyaltySettings {
    */
   referralCredit?: number;
   /**
-   * Stamp-card mode: the same points under the hood (1 stamp = 1 point, earned
-   * at pointsPerRupee = 1 / Rs-per-stamp), shown to clients as a card of
-   * `stampsPerCard` circles, with a progress line on the WhatsApp receipt.
+   * Stamp card, running alongside points with its own balance
+   * (Client.loyaltyStamps): one stamp per `stampEvery` rupees of each bill,
+   * and a full card of `stampsPerCard` buys one free `stampServiceId`.
    */
   stampCard?: boolean;
+  stampEvery?: number;
   stampsPerCard?: number;
-  /** The other mode's earning rate, kept so switching points ⇄ stamps restores it. */
-  savedPointsRate?: number;
-  savedStampRate?: number;
-  /** Points/stamps a brand-new client gets on their first paid visit (0 = off). */
+  stampServiceId?: string;
+  /** Points a brand-new client gets on their first paid visit (0 = off). */
   welcomeBonus?: number;
+  /** Stamps a brand-new client gets on their first paid visit (0 = off). */
+  welcomeStamps?: number;
 }
 
 export interface LoyaltyReward {
@@ -105,6 +106,27 @@ function appendHistory(tx: Omit<LoyaltyTransaction, "id" | "date">, updatedClien
 
 // ── Mutations (return updated client) ──────────────────────────────────────────
 
+export const stampsOn = (s: Partial<LoyaltySettings> | undefined) => !!(s?.enabled && s.stampCard);
+export const stampCardSize = (s: Partial<LoyaltySettings> | undefined) => Math.max(1, Math.floor(Number(s?.stampsPerCard) || 10));
+const stampEvery = (s: Partial<LoyaltySettings>) => Math.max(0, Number(s.stampEvery) || 500);
+
+/** The stamp card's free service as a POS reward (costs a full card of stamps), or null. */
+export function stampReward(s: LoyaltySettings): (LoyaltyReward & { stamps: true }) | null {
+  if (!stampsOn(s) || !s.stampServiceId) return null;
+  return { id: "stamp-card", serviceId: s.stampServiceId, points: stampCardSize(s), stamps: true };
+}
+
+function addStamps(client: Client, n: number, type: LoyaltyTransaction["type"], note: string, appointmentId?: string): Client {
+  const updated = {
+    ...client,
+    loyaltyStamps: Math.max(0, (client.loyaltyStamps ?? 0) + n),
+    loyaltyStampsEarned: (client.loyaltyStampsEarned ?? 0) + Math.max(0, n),
+  };
+  appendHistory({ clientId: client.id, type, points: n, note, appointmentId, unit: "stamp" }, updated);
+  return updated;
+}
+
+/** Gives the points (and stamps, when the stamp card is on) a paid visit earns, plus the one-time welcome gift. */
 export function awardPoints(
   client: Client,
   amount: number,
@@ -116,35 +138,51 @@ export function awardPoints(
   // Welcome gift: once, and only for a genuinely new client (this is their
   // first visit and they have never earned anything), so turning it on never
   // hands a bonus to every existing regular.
-  const bonus = Math.max(0, Math.floor(Number(settings.welcomeBonus) || 0));
-  if (bonus > 0 && !client.welcomeBonusAt && !(client.loyaltyPointsEarned ?? 0) && (client.totalVisits ?? 0) <= 1) {
-    updated = {
-      ...client,
-      loyaltyPoints: (client.loyaltyPoints ?? 0) + bonus,
-      loyaltyPointsEarned: bonus,
-      welcomeBonusAt: new Date().toISOString(),
-    };
-    appendHistory({ clientId: client.id, type: "adjust", points: bonus, note: "Welcome gift", appointmentId }, updated);
+  const isNew = !client.welcomeBonusAt && !(client.loyaltyPointsEarned ?? 0) && !(client.loyaltyStampsEarned ?? 0) && (client.totalVisits ?? 0) <= 1;
+  if (isNew) {
+    const bonusPts = Math.max(0, Math.floor(Number(settings.welcomeBonus) || 0));
+    const bonusStamps = stampsOn(settings) ? Math.max(0, Math.floor(Number(settings.welcomeStamps) || 0)) : 0;
+    if (bonusPts > 0) {
+      updated = { ...updated, loyaltyPoints: (updated.loyaltyPoints ?? 0) + bonusPts, loyaltyPointsEarned: bonusPts };
+      appendHistory({ clientId: client.id, type: "adjust", points: bonusPts, note: "Welcome gift", appointmentId }, updated);
+    }
+    if (bonusStamps > 0) updated = addStamps(updated, bonusStamps, "adjust", "Welcome gift", appointmentId);
+    if (bonusPts > 0 || bonusStamps > 0) updated = { ...updated, welcomeBonusAt: new Date().toISOString() };
   }
   const pts = calcPointsToEarn(amount, settings.pointsPerRupee);
-  if (pts <= 0) return updated;
-  updated = {
-    ...updated,
-    loyaltyPoints:       (updated.loyaltyPoints       ?? 0) + pts,
-    loyaltyPointsEarned: (updated.loyaltyPointsEarned ?? 0) + pts,
-  };
-  appendHistory({ clientId: client.id, type: "earn", points: pts, note: `Earned for Rs. ${amount} appointment`, appointmentId }, updated);
+  if (pts > 0) {
+    updated = {
+      ...updated,
+      loyaltyPoints:       (updated.loyaltyPoints       ?? 0) + pts,
+      loyaltyPointsEarned: (updated.loyaltyPointsEarned ?? 0) + pts,
+    };
+    appendHistory({ clientId: client.id, type: "earn", points: pts, note: `Earned for Rs. ${amount} appointment`, appointmentId }, updated);
+  }
+  const every = stampEvery(settings);
+  const stamps = stampsOn(settings) && every > 0 ? Math.floor(amount / every) : 0;
+  if (stamps > 0) updated = addStamps(updated, stamps, "earn", `Stamp${stamps > 1 ? "s" : ""} for Rs. ${amount} bill`, appointmentId);
   return updated;
 }
 
-/** Stamp-card receipt line, e.g. "You now have 7/10 stamps — just 3 more for your free reward!". Empty when stamp mode is off. */
-export function stampProgressLine(balance: number, settings: Partial<LoyaltySettings> | undefined): string {
-  if (!settings?.enabled || !settings.stampCard) return "";
-  const size = Math.max(1, Math.floor(Number(settings.stampsPerCard) || 10));
-  const have = Math.max(0, Math.floor(balance));
-  if (have >= size) return `🎁 Your stamp card is full (${have}/${size}) — your free reward is ready on your next visit!`;
-  const left = size - have;
-  return `⭐ You now have ${have}/${size} stamps — just ${left} more for your free reward!`;
+/** Takes stamps off the card (a full card spent on the free service, or a manual correction). */
+export function redeemStamps(client: Client, n: number, note: string, appointmentId?: string): Client {
+  const actual = Math.min(n, client.loyaltyStamps ?? 0);
+  if (actual <= 0) return client;
+  return addStamps(client, -actual, "redeem", note, appointmentId);
+}
+
+/** Manually add stamps. */
+export function adjustStamps(client: Client, n: number, note: string): Client {
+  return n > 0 ? addStamps(client, n, "adjust", note) : client;
+}
+
+/** Stamp-card receipt line, e.g. "You now have 7/10 stamps — just 3 more for your free Facial!". Empty when the stamp card is off. */
+export function stampProgressLine(stamps: number, settings: Partial<LoyaltySettings> | undefined, rewardName = "reward"): string {
+  if (!stampsOn(settings)) return "";
+  const size = stampCardSize(settings);
+  const have = Math.max(0, Math.floor(stamps));
+  if (have >= size) return `🎁 Your stamp card is full (${have}/${size}) — your free ${rewardName} is ready on your next visit!`;
+  return `⭐ You now have ${have}/${size} stamps — just ${size - have} more for your free ${rewardName}!`;
 }
 
 /** Recompute a single client's earned points from their completed appointments.
@@ -176,16 +214,25 @@ export function redeemPoints(
 
 /** Takes back the points a POS sale earned (history entries stamped with its invoice id) when that invoice is deleted. */
 export function reverseInvoicePoints(client: Client, invoiceId: string, note: string): Client {
-  const pts = getClientHistory(client.id)
-    .filter((t) => t.appointmentId === invoiceId)
+  const entries = getClientHistory(client.id).filter((t) => t.appointmentId === invoiceId);
+  const sum = (stamp: boolean) => entries
+    .filter((t) => (t.unit === "stamp") === stamp)
     .reduce((s, t) => s + (t.type === "earn" ? t.points : t.type === "adjust" && t.points < 0 ? t.points : 0), 0);
-  if (pts <= 0) return client;
-  const updated = {
-    ...client,
-    loyaltyPoints: Math.max(0, (client.loyaltyPoints ?? 0) - pts),
-    loyaltyPointsEarned: Math.max(0, (client.loyaltyPointsEarned ?? 0) - pts),
-  };
-  appendHistory({ clientId: client.id, type: "adjust", points: -pts, note, appointmentId: invoiceId }, updated);
+  let updated = client;
+  const pts = sum(false);
+  if (pts > 0) {
+    updated = {
+      ...updated,
+      loyaltyPoints: Math.max(0, (updated.loyaltyPoints ?? 0) - pts),
+      loyaltyPointsEarned: Math.max(0, (updated.loyaltyPointsEarned ?? 0) - pts),
+    };
+    appendHistory({ clientId: client.id, type: "adjust", points: -pts, note, appointmentId: invoiceId }, updated);
+  }
+  const stamps = sum(true);
+  if (stamps > 0) {
+    updated = { ...updated, loyaltyStamps: Math.max(0, (updated.loyaltyStamps ?? 0) - stamps), loyaltyStampsEarned: Math.max(0, (updated.loyaltyStampsEarned ?? 0) - stamps) };
+    appendHistory({ clientId: client.id, type: "adjust", points: -stamps, note, appointmentId: invoiceId, unit: "stamp" }, updated);
+  }
   return updated;
 }
 

@@ -10,7 +10,7 @@ import {
   ScanBarcode, Lock, PauseCircle, PlayCircle, Camera, CalendarPlus,
 } from "lucide-react";
 import { EasypaisaLogo, JazzCashLogo } from "@/components/wallet-logos";
-import { adjustPoints, awardPoints, redeemPoints, stampProgressLine, type LoyaltySettings } from "@/lib/loyalty";
+import { adjustPoints, awardPoints, redeemPoints, redeemStamps, stampCardSize, stampProgressLine, stampReward, stampsOn, type LoyaltySettings } from "@/lib/loyalty";
 import SalonInvoicePrint from "@/components/salon-invoice-print";
 import SalonInvoiceEdit from "@/components/salon-invoice-edit";
 import {
@@ -465,9 +465,13 @@ export default function POSPage() {
   // Free-service rewards: each makes one of that service on the bill free.
   // A reward whose service has left the cart drops out on its own.
   const loyaltyRewards        = loyaltySettings.enabled ? (loyaltySettings.rewards ?? []) : [];
-  const activeRewards         = loyaltyRewards.filter((r) => appliedRewards.includes(r.id)
+  // The stamp card's free service rides the same reward mechanism, but costs stamps, not points.
+  const stampRwd              = stampReward(loyaltySettings);
+  const isStampRwd            = (r: { id: string }) => r.id === "stamp-card";
+  const availableStamps       = selectedClient?.id ? (selectedClient.loyaltyStamps ?? 0) : 0;
+  const activeRewards         = (stampRwd ? [...loyaltyRewards, stampRwd] : loyaltyRewards).filter((r) => appliedRewards.includes(r.id)
     && cart.some((e) => e.type === "service" && e.itemId === r.serviceId));
-  const rewardPoints          = activeRewards.reduce((sum, r) => sum + r.points, 0);
+  const rewardPoints          = activeRewards.filter((r) => !isStampRwd(r)).reduce((sum, r) => sum + r.points, 0);
   const rewardValue           = activeRewards.reduce((sum, r) => sum + (cart.find((e) => e.type === "service" && e.itemId === r.serviceId)?.unitPrice ?? 0), 0);
   const rewardDiscount        = Math.min(wholePkr(rewardValue), Math.max(0, rawSubtotal - discountAmount - discountAmount2));
   // Cash redemption can only use the points the rewards haven't.
@@ -865,7 +869,7 @@ export default function POSPage() {
         advanceAmount: !isCredit && isAdvance ? advanceAmount : undefined,
         notes: [
           saleNotes.trim(),
-          ...activeRewards.map((r) => `Loyalty reward: free ${cart.find((e) => e.itemId === r.serviceId)?.name ?? "service"} (${r.points} pts)`),
+          ...activeRewards.map((r) => `${isStampRwd(r) ? "Stamp card" : "Loyalty"} reward: free ${cart.find((e) => e.itemId === r.serviceId)?.name ?? "service"} (${r.points} ${isStampRwd(r) ? "stamps" : "pts"})`),
           loyaltyDiscount > 0 && pointsLines.length ? `Points used on: ${pointsLines.map((e) => e.name).join(", ")} (${cappedLoyaltyRedeem} pts = ${pkr(loyaltyDiscount)})` : "",
         ].filter(Boolean).join("\n"),
         source: "pos",
@@ -985,7 +989,9 @@ export default function POSPage() {
         if (loyaltySettings.enabled) {
           for (const r of activeRewards) {
             const name = cart.find((e) => e.itemId === r.serviceId)?.name ?? "service";
-            updatedClient = redeemPoints(updatedClient, r.points, `Free ${name} reward · ${invoice.number}`);
+            updatedClient = isStampRwd(r)
+              ? redeemStamps(updatedClient, r.points, `Free ${name} (full stamp card) · ${invoice.number}`, invoice.id)
+              : redeemPoints(updatedClient, r.points, `Free ${name} reward · ${invoice.number}`);
           }
           if (loyaltyDiscount > 0 && cappedLoyaltyRedeem > 0) {
             updatedClient = redeemPoints(updatedClient, cappedLoyaltyRedeem, `Redeemed at POS · ${invoice.number}`);
@@ -1050,7 +1056,8 @@ export default function POSPage() {
     if (!client?.phone) { setWaStatus("idle"); return; }
     if ((settingsStore.wasender as { enabled?: boolean }).enabled === false) { setWaStatus("idle"); return; }
     setWaStatus("sending");
-    const result = await queueInvoiceReceipt(invoice, client);
+    // loyaltyStamps always present, so the receipt carries the stamp-card line (when the card is on) even at 0 stamps.
+    const result = await queueInvoiceReceipt(invoice, { ...client, loyaltyStamps: client.loyaltyStamps ?? 0 });
     setWaStatus(result === "queued" ? "queued" : result === "skipped" ? "idle" : "failed");
   }
 
@@ -1086,7 +1093,7 @@ export default function POSPage() {
       ...(invoice.status === "unpaid" ? [`Paid so far: ${pkr(0)}`, `Remaining balance: ${pkr(invoice.total)}`] : []),
       ...(invoice.status === "partial" && invoice.creditSale ? [`Paid so far: ${pkr(invoice.advanceAmount ?? 0)}`, `Remaining balance: ${pkr(invoice.total - (invoice.advanceAmount ?? 0))}`] : []),
       ...(invoice.balanceInvoiceOf && invoice.creditParentNumber ? [`Payment received for credit invoice ${invoice.creditParentNumber}`, `Remaining balance: ${pkr(invoice.creditRemaining ?? 0)}`] : []),
-      ...(() => { const l = isAdvanceInvoice(invoice) ? "" : stampProgressLine(client.loyaltyPoints ?? 0, loyaltySettings); return l ? ["", l] : []; })(),
+      ...(() => { const l = isAdvanceInvoice(invoice) ? "" : stampProgressLine(client.loyaltyStamps ?? 0, loyaltySettings, services.find((x) => x.id === loyaltySettings.stampServiceId)?.name); return l ? ["", l] : []; })(),
     ].join("\n");
     // Emoji survive a JSON body fine (the automated WhatsApp Business API send
     // above), but a wa.me link passes the message through a URL query string
@@ -2089,6 +2096,34 @@ export default function POSPage() {
                     <span>− {pkr(discountAmount2)}</span>
                   </div>
                 )}
+
+                {/* Stamp card: progress, and its free service once the card is full */}
+                {stampsOn(loyaltySettings) && selectedClient?.id && (() => {
+                  const size = stampCardSize(loyaltySettings);
+                  const svc = stampRwd && catalogItems.find((c) => c.type === "service" && c.id === stampRwd.serviceId);
+                  const applied = activeRewards.some(isStampRwd);
+                  const full = availableStamps >= size;
+                  return (
+                    <div style={{ marginTop: 8, padding: "8px 10px", borderRadius: 9, background: "#f5f3ff", border: "1px solid #ddd6fe" }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                        <span style={{ fontSize: 11, fontWeight: 700, color: "#5b21b6", flex: 1 }}>⭐ Stamp card</span>
+                        <span style={{ fontSize: 10.5, fontWeight: 800, color: "#7c3aed" }}>{Math.min(availableStamps, size)}/{size} stamps</span>
+                      </div>
+                      {full && stampRwd && svc && (
+                        <button type="button"
+                          onClick={() => {
+                            if (applied) { setAppliedRewards((ids) => ids.filter((id) => id !== stampRwd.id)); return; }
+                            if (!cart.some((e) => e.type === "service" && e.itemId === stampRwd.serviceId)) addToCart(svc);
+                            setAppliedRewards((ids) => [...ids.filter((id) => id !== stampRwd.id), stampRwd.id]);
+                          }}
+                          style={{ marginTop: 6, width: "100%", padding: "7px 9px", borderRadius: 8, cursor: "pointer", textAlign: "left", fontSize: 12, fontWeight: 700, color: "#5b21b6",
+                            border: `1.5px solid ${applied ? "#7c3aed" : "#ddd6fe"}`, background: applied ? "#ede9fe" : "#fff" }}>
+                          {applied ? "✓ " : "🎁 "}Free {svc.name} — card full ({size} stamps)
+                        </button>
+                      )}
+                    </div>
+                  );
+                })()}
 
                 {/* Loyalty redemption row */}
                 {loyaltySettings.enabled && selectedClient?.id && availableLoyaltyPts > 0 && (
