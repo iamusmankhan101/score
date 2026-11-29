@@ -1,5 +1,8 @@
 "use client";
 
+import { BridalPrepFields, BridalPrepSection } from "@/components/bridal-prep";
+import { DEFAULT_HOLD_HOURS } from "@/lib/bridal";
+import type { BridalPrep } from "@/lib/types";
 import { appointmentStaffIds } from "@/lib/appointment-staff";
 import { resolveGuestClientIds, creditsFromAppointments, applyClientCredits } from "@/lib/appointment-credit";
 import { useState, useMemo, useEffect, useRef } from "react";
@@ -9,7 +12,7 @@ import { recordDeletions } from "@/lib/turso-sync";
 import type { Appointment, AppointmentFeedback, AppointmentStatus, Client, Staff, Service } from "@/lib/types";
 import { Search, Filter, X, Clock, User, Users, Scissors, Tag, ChevronDown, Plus, CalendarDays, CheckCircle2, ArrowRight, ShoppingCart, Camera, Trash2, Upload, Download, FileSpreadsheet, Check, Star, AlertTriangle, MessageSquare, ListOrdered } from "lucide-react";
 import { enqueueWhatsAppConfirmation, enqueueWhatsAppFollowup, enqueueWhatsAppCancellation, sendGroupBookingAlert, purgeQueuedAppointmentMessages, normalizePhone, resendConfirmationWithNote } from "@/lib/whatsapp-scheduler";
-import { awardPoints } from "@/lib/loyalty";
+import { applyReferral, awardPoints } from "@/lib/loyalty";
 import { settingsStore } from "@/lib/settings-store";
 import { getCurrentPlan, isAtLimit, thisMonthCount } from "@/lib/plan-limits";
 import { getSectionOptions, getActiveSection, inSection } from "@/lib/sections";
@@ -490,13 +493,15 @@ function FeedbackBadge({ feedback }: { feedback?: AppointmentFeedback }) {
 
 const FLOW_STEPS: AppointmentStatus[] = ["booked", "confirmed", "arrived", "in-progress", "completed"];
 
-function DetailModal({ appt, onClose, clients, staffList, allServices, onStatusChange, onSaveFeedback, onReschedule, proof }: {
+function DetailModal({ appt, onClose, clients, staffList, allServices, onStatusChange, onSaveFeedback, onReschedule, onPatch, proof }: {
   appt: Appointment; onClose: () => void; clients: Client[]; staffList: Staff[];
   /** The customer's payment screenshot, when they sent one from the client app. */
   proof?: PaymentProofMeta;
   allServices: Service[]; onStatusChange: (apptId: string, status: AppointmentStatus) => void;
   onSaveFeedback: (apptId: string, feedback: AppointmentFeedback | undefined) => void;
   onReschedule: (apptId: string, date: string, startTime: string) => void;
+  /** Saves a change to this booking (bridal details, lifting a hold). */
+  onPatch: (apptId: string, patch: Partial<Appointment>) => void;
 }) {
   const [currentStatus, setCurrentStatus] = useState<AppointmentStatus>(appt.status);
   const clinic = useIsClinic();
@@ -783,6 +788,20 @@ function DetailModal({ appt, onClose, clients, staffList, allServices, onStatusC
             <InfoRow icon={<Tag size={14} color="#9898b0" />} label="Notes">{appt.notes}</InfoRow>
           )}
 
+          {appt.holdUntil && currentStatus !== "cancelled" && (
+            <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 14px", borderRadius: 12, background: "#fffbeb", border: "1px solid #fde68a", fontSize: 12, color: "#92400e" }}>
+              <span style={{ flex: 1 }}>
+                <strong>⏳ On hold</strong> until {new Date(appt.holdUntil).toLocaleString("en-PK", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}. Take an advance at checkout to confirm, or it cancels itself.
+              </span>
+              <button type="button" onClick={() => onPatch(appt.id, { holdUntil: undefined })}
+                style={{ padding: "5px 10px", borderRadius: 8, border: "1px solid #fcd34d", background: "#fff", color: "#92400e", fontSize: 11, fontWeight: 700, cursor: "pointer", whiteSpace: "nowrap" }}>
+                Confirm without advance
+              </button>
+            </div>
+          )}
+
+          {(appt.dayNumber ?? 1) === 1 && <BridalPrepSection bridal={appt.bridal} onSave={(bridal) => onPatch(appt.id, { bridal })} />}
+
           {proof && <PaymentProofSection appointmentId={appt.id} proof={proof} />}
 
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "12px 16px", background: "#f9f8ff", borderRadius: 12, border: "1px solid #ede9fe" }}>
@@ -996,6 +1015,9 @@ function CreateModal({ onClose, onAdd, clients, staffList, allServices, prefill 
   const clinic = useIsClinic();
   // Recurring: repeat a single-day booking every N days, `repeatCount` more times.
   const [repeatEvery, setRepeatEvery] = useState(0);
+  // Bridal booking details, and an unpaid hold that frees the slot if no advance comes in time.
+  const [bridal, setBridal] = useState<BridalPrep | null>(null);
+  const [holdHours, setHoldHours] = useState(0);
   const [repeatCount, setRepeatCount] = useState(4);
   // useState updates aren't applied synchronously, so a fast double-click can fire
   // handleBook twice before React re-renders to disable the button — both calls
@@ -1297,6 +1319,8 @@ function CreateModal({ onClose, onAdd, clients, staffList, allServices, prefill 
         notes: form.notes || undefined,
         createdAt,
         ...(bookingGroupId ? { bookingGroupId, dayNumber: i + 1, totalDays: days.length } : {}),
+        ...(bridal && i === 0 ? { bridal } : {}),
+        ...(holdHours > 0 ? { holdUntil: new Date(Date.now() + holdHours * 3600_000).toISOString() } : {}),
       };
     });
 
@@ -1758,6 +1782,24 @@ function CreateModal({ onClose, onAdd, clients, staffList, allServices, prefill 
             )}
             <textarea value={form.notes} onChange={(e) => set("notes", e.target.value)} placeholder="Any special requests or notes…" rows={2} style={{ ...selectStyle, resize: "none", lineHeight: 1.5 }} />
           </FormField>
+
+          <div style={{ display: "flex", flexDirection: "column", gap: 10, padding: "12px 14px", borderRadius: 12, background: "#fafafe", border: "1px solid #eeeef6" }}>
+            <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, fontWeight: 700, color: "#1a1a2e", cursor: "pointer" }}>
+              <input type="checkbox" checked={holdHours > 0} onChange={(e) => setHoldHours(e.target.checked ? DEFAULT_HOLD_HOURS : 0)} style={{ accentColor: "#7C3AED" }} />
+              Hold until advance is paid
+              {holdHours > 0 && (
+                <span style={{ display: "flex", alignItems: "center", gap: 6, fontWeight: 500, color: "#6b6b8a" }}>
+                  for <input type="number" min={1} max={720} value={holdHours} onChange={(e) => setHoldHours(Math.max(1, Number(e.target.value) || 1))} style={{ ...selectStyle, width: 64, padding: "4px 8px" }} /> hours
+                </span>
+              )}
+            </label>
+            {holdHours > 0 && <div style={{ fontSize: 11, color: "#9898b0", marginTop: -4 }}>If no advance is taken at checkout in time, the booking cancels itself and the slot is free again.</div>}
+            <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, fontWeight: 700, color: "#1a1a2e", cursor: "pointer" }}>
+              <input type="checkbox" checked={!!bridal} onChange={(e) => setBridal(e.target.checked ? {} : null)} style={{ accentColor: "#db2777" }} />
+              Bridal booking (prep checklist + automatic WhatsApps)
+            </label>
+            {bridal && <BridalPrepFields value={bridal} onChange={setBridal} />}
+          </div>
 
           {isMultiDay ? (
             <div style={{ background: "#F5F3FF", border: "1px solid #EDE9FE", borderRadius: 10, padding: "12px 16px", display: "flex", flexDirection: "column", gap: 6 }}>
@@ -2236,6 +2278,14 @@ export default function AppointmentsPage() {
           clients={clients}
           staffList={staffList}
           allServices={services}
+          onPatch={(apptId, patch) => {
+            setAppointments((prev) => {
+              const updated = prev.map((a) => a.id === apptId ? { ...a, ...patch } : a);
+              saveAppointments(updated);
+              return updated;
+            });
+            setSelected((prev) => prev && prev.id === apptId ? { ...prev, ...patch } : prev);
+          }}
           onSaveFeedback={(apptId, feedback) => {
             setAppointments((prev) => {
               const updated = prev.map((a) => a.id === apptId ? { ...a, feedback } : a);
@@ -2288,11 +2338,13 @@ export default function AppointmentsPage() {
               if (appt?.clientId) {
                 setClients((prev) => {
                   const loyaltySettings = settingsStore.loyalty as Parameters<typeof awardPoints>[2];
-                  const updated = prev.map((c) => {
+                  let updated = prev.map((c) => {
                     if (c.id !== appt.clientId) return c;
                     const withVisit = { ...c, totalVisits: c.totalVisits + 1, totalSpend: c.totalSpend + appt.totalAmount, lastVisitDate: appt.date };
                     return awardPoints(withVisit, appt.totalAmount, loyaltySettings, appt.id);
                   });
+                  const visitor = updated.find((c) => c.id === appt.clientId);
+                  if (visitor) updated = applyReferral(visitor, updated, loyaltySettings, `booking ${appt.date}`).clients;
                   saveClients(updated);
                   return updated;
                 });

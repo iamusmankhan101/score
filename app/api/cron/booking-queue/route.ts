@@ -62,7 +62,7 @@ function spacingDelayMs(kind: QueueKind): number {
   if (kind === "birthday") return randBetween(20 * MINUTE_MS, 30 * MINUTE_MS);
   // Widest of all — a win-back run is a bulk marketing batch to dormant
   // numbers, the send pattern most likely to get a number flagged.
-  if (kind === "winback") return randBetween(15 * MINUTE_MS, 30 * MINUTE_MS);
+  if (kind === "winback" || kind === "seasonal") return randBetween(15 * MINUTE_MS, 30 * MINUTE_MS);
   return randBetween(10 * MINUTE_MS, 15 * MINUTE_MS);
 }
 
@@ -191,7 +191,7 @@ async function ensureTables() {
   tablesReady = true;
 }
 
-type QueueKind = "confirmation" | "groupalert" | "followup" | "cancellation" | "reminder" | "birthday" | "winback" | "lowstock" | "manual" | "aftercare" | "rebook";
+type QueueKind = "confirmation" | "groupalert" | "followup" | "cancellation" | "reminder" | "birthday" | "winback" | "lowstock" | "manual" | "aftercare" | "rebook" | "bridal" | "seasonal";
 type LogKind = QueueKind | "invoice";
 
 interface QueueRow {
@@ -334,12 +334,13 @@ function messageTypeForKind(kind: QueueKind): "reminder" | "confirmation" | "fol
   if (kind === "lowstock") return "manual";
   if (kind === "aftercare") return "manual";
   if (kind === "rebook") return "followup";
+  if (kind === "bridal" || kind === "seasonal") return "manual";
   return kind;
 }
 
 function intentForKind(kind: QueueKind): WhatsAppMessageIntent {
   if (kind === "lowstock" || kind === "groupalert") return "internal";
-  if (kind === "cancellation" || kind === "birthday" || kind === "winback") return "marketing";
+  if (kind === "cancellation" || kind === "birthday" || kind === "winback" || kind === "seasonal") return "marketing";
   return "utility";
 }
 
@@ -347,7 +348,7 @@ function intentForKind(kind: QueueKind): WhatsAppMessageIntent {
 // that back defeats the point). Everything else in this set has no time
 // pressure, so it waits for the salon to actually be open rather than landing
 // in a client's chat, or the owner's low-stock alert, while the salon is closed.
-const SALON_HOURS_GATED_KINDS = new Set<QueueKind>(["reminder", "followup", "cancellation", "birthday", "winback", "lowstock", "aftercare", "rebook"]);
+const SALON_HOURS_GATED_KINDS = new Set<QueueKind>(["reminder", "followup", "cancellation", "birthday", "winback", "lowstock", "aftercare", "rebook", "bridal", "seasonal"]);
 
 function autoSettingEnabled(settings: Record<string, unknown> | null, kind: QueueKind): boolean {
   const wasender = settings?.wasender as {
@@ -358,6 +359,7 @@ function autoSettingEnabled(settings: Record<string, unknown> | null, kind: Queu
     autoReminder?: boolean;
     autoLowStock?: boolean;
     autoRebook?: boolean;
+    autoBridal?: boolean;
   } | undefined;
   if (kind === "confirmation") return wasender?.autoConfirmation !== false;
   if (kind === "groupalert") return wasender?.autoGroupBooking !== false;
@@ -366,6 +368,9 @@ function autoSettingEnabled(settings: Record<string, unknown> | null, kind: Queu
   if (kind === "reminder") return wasender?.autoReminder !== false;
   if (kind === "lowstock") return wasender?.autoLowStock !== false;
   if (kind === "rebook") return wasender?.autoRebook !== false;
+  if (kind === "bridal") return wasender?.autoBridal !== false;
+  // Each seasonal offer has its own switch, checked per row in the drain (seasonalOfferLive).
+  if (kind === "seasonal") return true;
   // Win-back lives in its own settings block (not wasender) and is opt-in, so
   // unlike every other kind here an absent value means off, not on.
   if (kind === "winback") return (settings?.winback as { autoWinback?: boolean } | undefined)?.autoWinback === true;
@@ -552,7 +557,7 @@ function minGapMsForKind(kind: QueueKind): number {
   // Matches the 15 min floor win-back scheduling already builds into every gap
   // (see WINBACK_MIN_GAP_MS), so a message that drains a minute early — or a
   // predecessor that drained late — is held back rather than closing the gap.
-  if (kind === "winback") return 15 * MINUTE_MS;
+  if (kind === "winback" || kind === "seasonal") return 15 * MINUTE_MS;
   return 10 * MINUTE_MS;
 }
 // The floor between two invoice sends. Was 10 min, matching the old spacing;
@@ -730,6 +735,13 @@ async function runBookingQueueCron(): Promise<{ sent: number; failed: number; sk
     const manuallyQueued = item.kind === "winback" && item.service === "manual";
     if (!manuallyQueued && !autoSettingEnabled(settings, item.kind)) {
       await updateItem(item, "expired", `${logTypeForKind(item.kind)} automation was disabled at the scheduled send time.`);
+      expired++;
+      continue;
+    }
+    // A seasonal offer switched off (or deleted) after its batch was queued stops sending.
+    if (item.kind === "seasonal" && !((settings?.seasonalOffers as { id: string; enabled?: boolean }[] | undefined) ?? [])
+      .some((o) => o.enabled && item.id.startsWith(`seasonal_${o.id}_`))) {
+      await updateItem(item, "expired", "Seasonal offer was switched off before this message went out.");
       expired++;
       continue;
     }

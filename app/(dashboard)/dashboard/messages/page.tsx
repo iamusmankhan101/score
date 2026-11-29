@@ -10,6 +10,7 @@ import DashboardHeader from "@/components/dashboard-header";
 import MobilePageHeader from "@/components/mobile-page-header";
 import { saveSettings, settingsStore, SETTINGS_CHANGED_EVENT } from "@/lib/settings-store";
 import { getStoredAppointments, getStoredClients } from "@/lib/storage";
+import SeasonalOffersCard from "@/components/seasonal-offers-card";
 import { getSalonInvoices } from "@/lib/salon-invoices";
 import { getActiveSection, inSection } from "@/lib/sections";
 import { getWaLogs, WaLogEntry, WaMsgType, checkBirthdayReminders, getPendingWhatsAppQueue, PendingQueueItem, sendQueuedBirthdayNow } from "@/lib/whatsapp-scheduler";
@@ -62,12 +63,14 @@ type TplCfg = { key: string; noDiscountKey?: string; label: string; description:
 const TPL_CONFIG: TplCfg[] = [
   { key: "reminder",     label: "Appointment Reminder",    description: "Sent automatically X hours before the appointment",         vars: ["name","service","date","time","salon_name"], color: "#7C3AED", icon: Bell },
   { key: "confirmation", label: "Booking Confirmation",    description: "Sent when a new appointment is booked",                     vars: ["name","service","date","time","salon_name"], color: "#059669", icon: CheckCircle2 },
-  { key: "followup",     label: "Follow-up Message",       description: "Sent 24h after appointment is marked as completed",         vars: ["name","service","salon_name"],               color: "#0284c7", icon: ThumbsUp },
+  { key: "followup",     label: "Follow-up Message",       description: "Sent 24h after appointment is marked as completed. Your Google review link (Account → Salon) and the loyalty referral offer are added automatically, or place them with the variables", vars: ["name","service","salon_name","review_link","referral_offer"], color: "#0284c7", icon: ThumbsUp },
   { key: "cancellation", noDiscountKey: "cancellationNoDiscount", label: "Cancellation Win-back", description: "Sent after cancellation. Supports separate discount and no-discount wording", vars: ["name","salon_name","discount"], noDiscountVars: ["name","salon_name"], color: "#dc2626", icon: CalendarX },
   { key: "lowstock",     label: "Low Stock Alert",         description: "Sent once daily to your WhatsApp when stock is low",        vars: ["items","count","salon_name"],                color: "#ea580c", icon: Package },
   { key: "birthday", noDiscountKey: "birthdayNoDiscount", label: "Birthday Greeting", description: "Queued on each client's birthday. Supports separate discount and no-discount wording", vars: ["name","salon_name","discount"], noDiscountVars: ["name","salon_name"], color: "#db2777", icon: Cake },
   { key: "winback", noDiscountKey: "winbackNoDiscount", label: "Win-back (Lapsed Clients)", description: "Sent to clients who haven't visited in a long time. Supports separate discount and no-discount wording", vars: ["name","salon_name","discount","last_visit","days"], noDiscountVars: ["name","salon_name","last_visit","days"], color: "#0d9488", icon: UserMinus },
   { key: "winbackNeverVisited", noDiscountKey: "winbackNeverVisitedNoDiscount", label: "Win-back (Never Visited)", description: "Sent to clients on file who have never visited, when that option is on in Win-back Messages", vars: ["name","salon_name","discount"], noDiscountVars: ["name","salon_name"], color: "#0d9488", icon: UserMinus },
+  { key: "bridalSkincare",  label: "Bridal Skincare Reminder", description: "Sent 30, 15 and 7 days before a booking with bridal details", vars: ["name","days","date","salon_name"], color: "#db2777", icon: Heart },
+  { key: "bridalDayBefore", label: "Bridal Day-Before",        description: "Sent the day before a bridal booking, with the venue and reporting time from its bridal details", vars: ["name","venue","reporting_time","outfit","jewelry","date","salon_name"], color: "#db2777", icon: Heart },
   { key: "rebook",       label: "Rebooking Reminder",      description: "Sent when a client is due back for a service — set the days on each service (Services page)", vars: ["name","service","weeks","days","last_visit","salon_name"], color: "#7C3AED", icon: Bell },
   { key: "posThankYou",  label: "POS Thank You",           description: "Included in the invoice message caption after a POS sale", vars: ["name","salon_name"],                          color: "#c026d3", icon: Heart },
 ];
@@ -721,7 +724,7 @@ function MessagesPageContent() {
 
   const ws = settingsStore.wasender as {
     enabled?: boolean; provider?: "wasender" | "botsailor" | "zaptick" | "chakra" | "ycloud"; apiKey: string; botSailorApiToken?: string; botSailorPhoneNumberId?: string; zaptickApiKey?: string; chakraAccessToken?: string; chakraPluginId?: string; chakraWhatsappPhoneNumberId?: string; ownerPhone: string;
-    autoReminder: boolean; autoConfirmation: boolean; autoFollowup: boolean; autoRebook?: boolean;
+    autoReminder: boolean; autoConfirmation: boolean; autoFollowup: boolean; autoRebook?: boolean; autoBridal?: boolean;
     autoCancellation: boolean; autoLowStock: boolean;
   };
   // Keys are admin-managed and stay on the server; it reports `connected`.
@@ -799,6 +802,7 @@ function MessagesPageContent() {
           <AutoCard icon={CheckCircle2} label="Booking Confirmation"  enabled={ws.autoConfirmation} color="#059669" />
           <AutoCard icon={ThumbsUp}     label="Follow-up Message"     enabled={ws.autoFollowup}     color="#0284c7" />
           <AutoCard icon={Bell}         label="Rebooking Reminder"    enabled={ws.autoRebook !== false} color="#7C3AED" />
+          <AutoCard icon={Heart}        label="Bridal Prep"           enabled={ws.autoBridal !== false} color="#db2777" />
           <AutoCard icon={CalendarX}    label="Cancellation Win-back"    enabled={ws.autoCancellation} color="#dc2626" />
           <AutoCard icon={Package}      label="Low Stock Alert"          enabled={ws.autoLowStock}     color="#ea580c" />
           <AutoCard icon={Cake}         label="Birthday Reminder"     enabled={bdEnabled}           color="#db2777" />
@@ -948,6 +952,8 @@ function MessagesPageContent() {
           </div>
         </div>
       </div>
+
+      <SeasonalOffersCard />
 
       {/* Win-back — clients who haven't visited in a long time */}
       <div style={{ background: "#fff", border: "1px solid #ccfbf1", borderRadius: 18, padding: "20px", boxShadow: "0 2px 12px rgba(0,0,0,0.05)" }}>

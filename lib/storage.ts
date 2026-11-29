@@ -1,3 +1,4 @@
+import { releaseExpiredHolds } from "./bridal";
 import { APPOINTMENTS as mockAppointments, CLIENTS as mockClients, STAFF as mockStaff, SERVICES as mockServices, INVENTORY as mockInventory } from "./mock-data";
 import type { Appointment, Client, Staff, Service, InventoryItem } from "./types";
 import { persistEntity, DATA_SYNCED_EVENT } from "./turso-sync";
@@ -62,7 +63,9 @@ export function getStoredAppointments(): Appointment[] {
     localStorage.setItem(key, JSON.stringify(initial));
     return initial;
   }
-  return JSON.parse(saved);
+  // Unpaid holds that ran out read as cancelled everywhere; the next save persists it.
+  const appts: Appointment[] = JSON.parse(saved);
+  return releaseExpiredHolds(appts) ?? appts;
 }
 
 export function saveAppointments(appts: Appointment[]) {

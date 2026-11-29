@@ -5,6 +5,8 @@ import { userKey, getCurrentUser } from "./auth";
 import { saveSettingsToDB } from "./turso-sync";
 import { cacheGet, cacheSet } from "./sync-records";
 import { REBOOK_DEFAULT_TEMPLATE } from "./rebook";
+import { BRIDAL_DAY_BEFORE_TEMPLATE, BRIDAL_SKINCARE_TEMPLATE } from "./bridal";
+import type { SeasonalOffer } from "./seasonal";
 
 const STORAGE_KEY = "werzio_settings";
 const SAVED_AT_KEY = "werzio_settings_saved_at";
@@ -28,7 +30,11 @@ const defaults = {
     logo: "",
     // % added to the bill when the client pays by card (bank/terminal charges). 0 = off.
     cardTaxPercent: 0,
+    // Added to the next-day thank-you WhatsApp when set (lib/followup-extras.ts).
+    googleReviewUrl: "",
   },
+  // Seasonal offers (lib/seasonal.ts), sent by the daily scan between their dates.
+  seasonalOffers: [] as SeasonalOffer[],
   locations: {
     activeLocationId: "main",
     items: [
@@ -158,6 +164,8 @@ const defaults = {
     winbackNeverVisited: "Hi {{name}}, we'd love to welcome you to {{salon_name}} for the first time! Enjoy {{discount}} off your first appointment. Just reply here to book 💜",
     winbackNeverVisitedNoDiscount: "Hi {{name}}, we'd love to welcome you to {{salon_name}} for the first time! Just reply here whenever you'd like to book 💜",
     rebook: REBOOK_DEFAULT_TEMPLATE,
+    bridalSkincare: BRIDAL_SKINCARE_TEMPLATE,
+    bridalDayBefore: BRIDAL_DAY_BEFORE_TEMPLATE,
     posThankYou: "Thank you so much for visiting {{salon_name}} today, {{name}}! We hope you loved your experience — see you again soon 💜",
   },
   birthday: {
@@ -282,6 +290,7 @@ function load() {
       cashback: { ...dynamicDefaults.cashback, ...saved.cashback },
       clinic:   { ...dynamicDefaults.clinic,   ...saved.clinic   },
       printer:  { ...dynamicDefaults.printer,  ...saved.printer  },
+      seasonalOffers: Array.isArray(saved.seasonalOffers) ? saved.seasonalOffers as SeasonalOffer[] : [],
       payments: {
         ...dynamicDefaults.payments,
         ...saved.payments,

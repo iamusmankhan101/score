@@ -13,6 +13,9 @@ import { isFakePlaceholderPhone } from "./whatsapp-provider";
 import { summarizeWinbackAudience, resolveWinbackConfig, todaysWinbackCap, winbackTemplateVars, type WinbackAppointment, type WinbackClient, type WinbackInvoice } from "./winback";
 import { appointmentStartMs, isWithinSalonHours, nextSalonOpenMs, timezoneFromSettings, type SalonHoursDay } from "./appointment-time";
 import { findRebookDue, rebookTemplateVars, REBOOK_DEFAULT_TEMPLATE, type RebookAppointment, type RebookClient, type RebookInvoice, type RebookService } from "./rebook";
+import { BRIDAL_DAY_BEFORE_TEMPLATE, BRIDAL_SKINCARE_TEMPLATE, bridalTemplateVars, findBridalDue } from "./bridal";
+import { activeOffers, seasonalAudience, type SeasonalOffer } from "./seasonal";
+import type { Appointment } from "./types";
 
 const MINUTE_MS = 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -397,6 +400,107 @@ export async function enqueueRebookForUser(userId: string, nowMs = Date.now()): 
       ],
     });
     queued += res.rowsAffected;
+  }
+  return { queued };
+}
+
+function salonToday(settings: Record<string, unknown>, nowMs: number): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: timezoneFromSettings(settings), year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(nowMs));
+}
+
+/**
+ * Queue bridal prep WhatsApps (lib/bridal.ts) for one salon. Runs from the daily
+ * /api/cron/winback scan; the row id carries the step, so each goes out once.
+ */
+export async function enqueueBridalForUser(userId: string, nowMs = Date.now()): Promise<{ queued: number }> {
+  const settings = await loadSalonSettings(userId);
+  if (!settings) return { queued: 0 };
+  const wasender = settings.wasender as Record<string, unknown> | undefined;
+  if (wasender?.enabled === false || wasender?.autoBridal === false) return { queued: 0 };
+
+  const due = findBridalDue(await loadEntity<Appointment>(userId, "appointments"), salonToday(settings, nowMs));
+  if (due.length === 0) return { queued: 0 };
+  const clients = await loadEntity<{ id: string; phone?: string; whatsappOptedOut?: boolean }>(userId, "clients");
+  const whatsapp = settings.whatsapp as Record<string, string> | undefined;
+  const salonName = (settings.salon as { name?: string } | undefined)?.name || "Your Salon";
+  const createdAt = new Date(nowMs).toISOString();
+  let cursor = nowMs + randBetween(WINBACK_FIRST_SEND_MIN_MS, WINBACK_FIRST_SEND_MAX_MS);
+  let queued = 0;
+  for (const d of due) {
+    const client = clients.find((c) => c.id === d.appt.clientId);
+    const phone = normalizePhone(client?.phone || "");
+    if (!phone || isFakePlaceholderPhone(phone)) continue;
+    const template = d.step === "day-before"
+      ? whatsapp?.bridalDayBefore?.trim() || BRIDAL_DAY_BEFORE_TEMPLATE
+      : whatsapp?.bridalSkincare?.trim() || BRIDAL_SKINCARE_TEMPLATE;
+    cursor = withinOpeningHours(cursor, settings);
+    const res = await db.execute({
+      sql: `INSERT OR IGNORE INTO wa_booking_send_queue
+              (id, user_id, kind, phone, text, client_name, appt_date, appt_time, service, scheduled_at, status, attempts, created_at)
+            VALUES (?, ?, 'bridal', ?, ?, ?, ?, NULL, NULL, ?, 'pending', 0, ?)`,
+      args: [`bridal_${d.appt.id}_${d.step}`, userId, phone, fillTemplate(template, bridalTemplateVars(d, salonName)),
+        d.appt.clientName, d.appt.date, new Date(cursor).toISOString(), createdAt],
+    });
+    queued += res.rowsAffected;
+    cursor += randBetween(WINBACK_MIN_GAP_MS, 2 * WINBACK_MIN_GAP_MS);
+  }
+  return { queued };
+}
+
+// ponytail: fixed 30/day per salon, spread over the day like win-backs; a setting if a big salon needs faster.
+const SEASONAL_DAILY_CAP = 30;
+
+/**
+ * Queue today's batch of each running seasonal offer (lib/seasonal.ts). One row
+ * per client per offer (`seasonal_<offer>_<client>`), so nobody gets it twice and
+ * the batch keeps going day by day until everyone has it or the offer ends.
+ */
+export async function enqueueSeasonalForUser(userId: string, nowMs = Date.now()): Promise<{ queued: number }> {
+  const settings = await loadSalonSettings(userId);
+  if (!settings) return { queued: 0 };
+  if ((settings.wasender as Record<string, unknown> | undefined)?.enabled === false) return { queued: 0 };
+  const today = salonToday(settings, nowMs);
+  const offers = activeOffers(settings.seasonalOffers as SeasonalOffer[] | undefined, today);
+  if (offers.length === 0) return { queued: 0 };
+
+  const [clients, services, appts, invoices] = await Promise.all([
+    loadEntity<{ id: string; name: string; phone?: string; whatsappOptedOut?: boolean }>(userId, "clients"),
+    loadEntity<{ id: string; category?: string }>(userId, "services"),
+    loadEntity<{ clientId: string; status: string; serviceIds?: string[] }>(userId, "appointments"),
+    loadEntity<{ clientId?: string; items?: { type?: string; sourceId?: string }[] }>(userId, "salon_invoices"),
+  ]);
+  const salonName = (settings.salon as { name?: string } | undefined)?.name || "Your Salon";
+  const createdAt = new Date(nowMs).toISOString();
+  let cursor = nowMs + randBetween(WINBACK_FIRST_SEND_MIN_MS, WINBACK_FIRST_SEND_MAX_MS);
+  let queued = 0;
+  for (const offer of offers) {
+    const sent = await db.execute({
+      sql: "SELECT id FROM wa_booking_send_queue WHERE user_id = ? AND kind = 'seasonal' AND id LIKE ?",
+      args: [userId, `seasonal_${offer.id}_%`],
+    });
+    const done = new Set(sent.rows.map((r) => String(r.id)));
+    const seen = new Set<string>();
+    const batch = seasonalAudience(offer, clients, services, appts, invoices)
+      .map((c) => ({ c, phone: normalizePhone(c.phone || "") }))
+      .filter(({ c, phone }) => {
+        if (!phone || isFakePlaceholderPhone(phone) || seen.has(phone) || done.has(`seasonal_${offer.id}_${c.id}`)) return false;
+        seen.add(phone);
+        return true;
+      })
+      .slice(0, SEASONAL_DAILY_CAP);
+    const gaps = winbackGapsMs(batch.length);
+    for (const [i, { c, phone }] of batch.entries()) {
+      if (i > 0) cursor += gaps[i - 1];
+      cursor = withinOpeningHours(cursor, settings);
+      const res = await db.execute({
+        sql: `INSERT OR IGNORE INTO wa_booking_send_queue
+                (id, user_id, kind, phone, text, client_name, appt_date, appt_time, service, scheduled_at, status, attempts, created_at)
+              VALUES (?, ?, 'seasonal', ?, ?, ?, NULL, NULL, ?, ?, 'pending', 0, ?)`,
+        args: [`seasonal_${offer.id}_${c.id}`, userId, phone, fillTemplate(offer.message, { name: c.name, salon_name: salonName }),
+          c.name, offer.name, new Date(cursor).toISOString(), createdAt],
+      });
+      queued += res.rowsAffected;
+    }
   }
   return { queued };
 }

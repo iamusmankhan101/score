@@ -1,5 +1,6 @@
 "use client";
 
+import ReferrerSelect from "@/components/referrer-select";
 import { useState, useEffect } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { getStoredClients, getStoredAppointments, saveClients } from "@/lib/storage";
@@ -92,7 +93,7 @@ export default function ClientProfilePage() {
   const [expandedVisit, setExpandedVisit] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [editForm, setEditForm] = useState({
-    name: "", phone: "", email: "", dob: "", source: "whatsapp", tag: "", section: "", notes: "",
+    name: "", phone: "", email: "", dob: "", source: "whatsapp", tag: "", section: "", notes: "", referredBy: "",
   });
   const [editingNotes, setEditingNotes] = useState(false);
   const [notesDraft, setNotesDraft] = useState("");
@@ -137,6 +138,7 @@ export default function ClientProfilePage() {
         dob: resolved.dob ?? "", source: resolved.source, tag: resolved.tags[0] ?? "",
         section: resolved.section ?? "",
         notes: resolved.notes ?? "",
+        referredBy: resolved.referredBy ?? "",
       });
     }
     const appts = allAppts.filter((a) => a.clientId === clientId);
@@ -182,6 +184,7 @@ export default function ClientProfilePage() {
       tags: editForm.tag ? [editForm.tag] : [],
       section: editForm.section || undefined,
       notes: editForm.notes || undefined,
+      referredBy: editForm.referredBy || undefined,
     };
     const all = getStoredClients();
     saveClients(all.map((c) => (c.id === updated.id ? updated : c)));
@@ -693,6 +696,16 @@ export default function ClientProfilePage() {
                         </select>
                       </div>
                     ))}
+                  </div>
+                  <div>
+                    <label style={{ fontSize: 10, fontWeight: 700, color: "#b0b0c8", textTransform: "uppercase", letterSpacing: "0.06em", display: "block", marginBottom: 5 }}>Referred by</label>
+                    <ReferrerSelect value={editForm.referredBy} onChange={(v) => setE("referredBy", v)} selfId={client.id} disabled={!!client.referralRewardedAt}
+                      style={{ width: "100%", padding: "8px 10px", borderRadius: 8, border: "1px solid #e8e8f0", fontSize: 13, color: "#1a1a2e", outline: "none", background: "#fff" }} />
+                    <div style={{ fontSize: 11, color: client.referralRewardedAt ? "#059669" : "#9898b0", marginTop: 4 }}>
+                      {client.referralRewardedAt
+                        ? `Referral credit given ${new Date(client.referralRewardedAt).toLocaleDateString("en-PK")}`
+                        : "On their next paid visit, they and the person who referred them both get the referral credit (Loyalty → Settings)."}
+                    </div>
                   </div>
                   <div>
                     <label style={{ fontSize: 10, fontWeight: 700, color: "#b0b0c8", textTransform: "uppercase", letterSpacing: "0.06em", display: "block", marginBottom: 5 }}>Notes &amp; Preferences</label>

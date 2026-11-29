@@ -249,3 +249,21 @@ export function adjustPoints(
   appendHistory({ clientId: client.id, type: "adjust", points, note }, updated);
   return updated;
 }
+
+/**
+ * Referral credit: on the referred client's next paid visit (normally their
+ * first), they and whoever referred them (Client.referredBy) each get
+ * `referralCredit` rupees as points — once, stamped with referralRewardedAt.
+ * Returns both updated; `clients` is the full list holding the referrer.
+ */
+export function applyReferral(client: Client, clients: Client[], settings: LoyaltySettings, ref: string): { client: Client; clients: Client[] } {
+  const pts = Math.ceil((Number(settings.referralCredit) || 0) / (Number(settings.rupeePerPoint) || 1));
+  const referrerId = client.referredBy;
+  if (!settings.enabled || pts <= 0 || !referrerId || referrerId === client.id || client.referralRewardedAt
+    || !clients.some((c) => c.id === referrerId)) return { client, clients };
+  const updated = { ...adjustPoints(client, pts, `Referral welcome credit · ${ref}`), referralRewardedAt: new Date().toISOString() };
+  return {
+    client: updated,
+    clients: clients.map((c) => c.id === referrerId ? adjustPoints(c, pts, `Referred ${client.name} · ${ref}`) : c.id === client.id ? updated : c),
+  };
+}

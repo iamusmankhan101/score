@@ -14,6 +14,7 @@ import { activeWhatsAppCredential, isFakePlaceholderPhone, type WhatsAppProvider
 import { appointmentStartMs, isWithinSalonHours, nextSalonOpenMs, timezoneFromSettings, type SalonHoursDay } from "@/lib/appointment-time";
 import { followupsTimedFromInvoice, INVOICE_FOLLOWUP_DELAY_MS } from "@/lib/salon-overrides";
 import { spacedFollowupScheduledAt } from "@/lib/followup-spacing";
+import { followupExtraVars, withFollowupExtras } from "@/lib/followup-extras";
 
 const MINUTE_MS = 60 * 1000;
 
@@ -378,13 +379,14 @@ async function runFollowupCron() {
         if (queuedPhones.has(phone)) { skipped++; continue; }
         if (await hasFollowupForSameDay(userId, phone, appt.date)) { skipped++; continue; }
 
-        const text = fillTemplate(template, {
+        const text = withFollowupExtras(fillTemplate(template, {
           name:       appt.clientName,
           service:    appt.serviceNames[0] || "",
           date:       appt.date,
           time:       to12h(appt.startTime),
           salon_name: salonName,
-        });
+          ...followupExtraVars(s),
+        }), template, s);
 
         scheduleDelayMs += followupSpacingMs();
         await queueFollowup({
@@ -442,13 +444,14 @@ async function runFollowupCron() {
         if (queuedPhones.has(phone)) { skipped++; continue; }
         if (await hasFollowupForSameDay(userId, phone, date)) { skipped++; continue; }
 
-        const text = fillTemplate(template, {
+        const text = withFollowupExtras(fillTemplate(template, {
           name:       inv.clientName,
           service:    invoiceServiceName(inv),
           date,
           time:       to12h(time),
           salon_name: salonName,
-        });
+          ...followupExtraVars(s),
+        }), template, s);
 
         let scheduledAt: string;
         if (invoiceTimed) {

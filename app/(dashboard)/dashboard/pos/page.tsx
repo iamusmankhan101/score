@@ -1,5 +1,6 @@
 "use client";
 
+import ReferrerSelect from "@/components/referrer-select";
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import {
   Search, Scissors, Package, Plus, Minus, Trash2, Phone,
@@ -10,7 +11,7 @@ import {
   ScanBarcode, Lock, PauseCircle, PlayCircle, Camera, CalendarPlus,
 } from "lucide-react";
 import { EasypaisaLogo, JazzCashLogo } from "@/components/wallet-logos";
-import { adjustPoints, awardPoints, redeemPoints, redeemStamps, stampCardSize, stampProgressLine, stampReward, stampsOn, type LoyaltySettings } from "@/lib/loyalty";
+import { applyReferral, awardPoints, redeemPoints, redeemStamps, stampCardSize, stampProgressLine, stampReward, stampsOn, type LoyaltySettings } from "@/lib/loyalty";
 import SalonInvoicePrint from "@/components/salon-invoice-print";
 import SalonInvoiceEdit from "@/components/salon-invoice-edit";
 import {
@@ -307,6 +308,7 @@ export default function POSPage() {
   const [newName,         setNewName]           = useState("");
   const [newPhone,        setNewPhone]          = useState("");
   const [newDob,          setNewDob]            = useState("");
+  const [newReferredBy,   setNewReferredBy]     = useState("");
   // Everyone who worked on the sale, lead first. Empty = any available staff.
   const [selectedStaffIds, setSelectedStaffIds] = useState<string[]>([]);
   const [saleNotes,       setSaleNotes]         = useState("");
@@ -693,6 +695,7 @@ export default function POSPage() {
       id: newClientId(),
       name: newName.trim(), phone: normalizePhone(newPhone),
       dob: newDob || undefined,
+      ...(newReferredBy ? { referredBy: newReferredBy } : {}),
       locationId: getDefaultLocationId(),
       tags: [], source: "walk-in",
       createdAt: new Date().toISOString().slice(0, 10),
@@ -703,7 +706,7 @@ export default function POSPage() {
     saveClients(updated);
     setSelectedClient(c);
     setShowNewForm(false);
-    setNewName(""); setNewPhone(""); setNewDob("");
+    setNewName(""); setNewPhone(""); setNewDob(""); setNewReferredBy("");
   }
 
   // Reset redeemed points when client changes
@@ -933,7 +936,9 @@ export default function POSPage() {
                 ? advanceOnly ? { ...a, ...staffPatch, totalAmount: total } : { ...a, ...staffPatch, status: "completed" as const, completedAt: a.completedAt ?? new Date().toISOString(), totalAmount: total }
                 : a
             );
-        saveAppointments(updatedAppointments);
+        // Any payment on a held booking (advance or full) confirms it — the hold is lifted.
+        const paidIds = checkoutGroupIds.length > 1 ? checkoutGroupIds : [checkoutAppointmentId];
+        saveAppointments(updatedAppointments.map(a => paidIds.includes(a.id) && a.holdUntil ? { ...a, holdUntil: undefined } : a));
       }
 
       // Only retail lines move stock here. Back-bar products a service uses are
@@ -999,13 +1004,8 @@ export default function POSPage() {
           updatedClient = awardPoints(updatedClient, total, loyaltySettings, invoice.id);
           // Referral: the referred client's first paid visit credits them and
           // whoever referred them, once (referralRewardedAt).
-          const referralPts = Math.ceil((Number(loyaltySettings.referralCredit) || 0) / (Number(loyaltySettings.rupeePerPoint) || 1));
-          const referrerId = updatedClient.referredBy;
-          if (referralPts > 0 && referrerId && !updatedClient.referralRewardedAt && !isCredit && updatedClients.some(c => c.id === referrerId)) {
-            updatedClient = { ...adjustPoints(updatedClient, referralPts, `Referral welcome credit · ${invoice.number}`), referralRewardedAt: new Date().toISOString() };
-            const newcomer = updatedClient.name;
-            updatedClients = updatedClients.map(c => c.id === referrerId ? adjustPoints(c, referralPts, `Referred ${newcomer} · ${invoice.number}`) : c);
-          }
+          // A credit sale (nothing paid yet) doesn't count as the paid visit.
+          if (!isCredit) ({ client: updatedClient, clients: updatedClients } = applyReferral(updatedClient, updatedClients, loyaltySettings, invoice.number));
         }
         console.log("[POS loyalty] pts after awardPoints:", updatedClient.loyaltyPoints ?? 0);
         const found = updatedClients.some(c => c.id === selectedClient.id);
@@ -1478,6 +1478,13 @@ export default function POSPage() {
                       <input type="date" value={newDob} onChange={e => setNewDob(e.target.value)}
                         style={{ width: "100%", height: 36, padding: "0 12px", borderRadius: 8, border: "1.5px solid #e8e8f4", fontSize: 12, outline: "none", background: "#fff", boxSizing: "border-box", color: "#1d1d2f" }} />
                     </label>
+                    {loyaltySettings.enabled && (Number(loyaltySettings.referralCredit) || 0) > 0 && (
+                      <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 10, fontWeight: 700, color: "#9898b0", textTransform: "uppercase", letterSpacing: "0.05em" }}>
+                        Referred by
+                        <ReferrerSelect value={newReferredBy} onChange={setNewReferredBy}
+                          style={{ width: "100%", height: 36, padding: "0 10px", borderRadius: 8, border: "1.5px solid #e8e8f4", fontSize: 12, outline: "none", background: "#fff", boxSizing: "border-box", color: "#1d1d2f", textTransform: "none", letterSpacing: 0, fontWeight: 500 }} />
+                      </label>
+                    )}
                     <div style={{ display: "flex", gap: 6 }}>
                       <button type="button" onClick={() => setShowNewForm(false)}
                         style={{ flex: 1, height: 34, borderRadius: 8, border: "1px solid #e8e8f0", background: "#fff", fontSize: 12, color: "#9999b0", cursor: "pointer", fontWeight: 600 }}>Cancel</button>

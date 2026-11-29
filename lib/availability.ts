@@ -8,6 +8,7 @@
  * booking is for.
  */
 
+import { holdExpired } from "./bridal";
 import type { Appointment } from "./types";
 import { appointmentStaffIds } from "./appointment-staff";
 
@@ -28,7 +29,8 @@ const toMin = (t: string) => { const [h, m] = t.split(":").map(Number); return h
 
 export function busySlots(appointments: Appointment[], fromDate: string): BusySlot[] {
   return appointments
-    .filter((a) => a?.date && a.startTime && a.endTime && a.date >= fromDate && !FREED.includes(a.status))
+    // An unpaid hold that ran out frees the slot even before the dashboard cancels it.
+    .filter((a) => a?.date && a.startTime && a.endTime && a.date >= fromDate && !FREED.includes(a.status) && !holdExpired(a))
     .map((a) => ({
       date: a.date,
       start: a.startTime,

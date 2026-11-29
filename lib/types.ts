@@ -309,6 +309,26 @@ export interface Appointment {
   tokenNo?: number;
   /** ISO time the patient arrived, for the waiting time. */
   arrivedAt?: string;
+  /** Bridal prep details (lib/bridal.ts) — set on a bride's event booking; drives the prep WhatsApps. */
+  bridal?: BridalPrep;
+  /**
+   * ISO time an unpaid hold runs out (lib/bridal.ts holdExpired). The slot stays
+   * reserved until then; taking an advance at the POS clears it. Past it with no
+   * advance, the booking stops blocking the slot and the dashboard cancels it.
+   */
+  holdUntil?: string;
+}
+
+export interface BridalPrep {
+  venue?: string;
+  /** "HH:MM" — when the bride is due (at the salon, or the artist at the venue). */
+  reportingTime?: string;
+  outfit?: string;
+  jewelry?: string;
+  /** YYYY-MM-DD of the trial session. */
+  trialDate?: string;
+  /** Skincare reminders 30, 15 and 7 days before. Absent = on. */
+  skincareReminders?: boolean;
 }
 
 export interface AppointmentGuest {

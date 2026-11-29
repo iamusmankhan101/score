@@ -35,6 +35,8 @@ interface SalonSettings {
   timezone: string;
   logo: string;
   cardTaxPercent?: number;
+  /** Google review link added to the next-day thank-you WhatsApp (lib/followup-extras.ts). */
+  googleReviewUrl?: string;
   fbrEnabled?: boolean;
   fbrSandbox?: boolean;
   fbrPosId?: string;
@@ -440,6 +442,13 @@ function SalonProfile() {
             value={form.cardTaxPercent || ""}
             onChange={(event) => setForm((f) => ({ ...f, cardTaxPercent: Math.min(100, Math.max(0, Number(event.target.value) || 0)) }))} />
           <div style={{ fontSize: 11, color: "#9999b0", marginTop: 5 }}>Added to the bill at checkout when Card is selected. Leave 0 for none.</div>
+        </Field>
+
+        <Field label="Google Review Link" full>
+          <input style={inputStyle} type="url" placeholder="https://g.page/r/…/review"
+            value={form.googleReviewUrl ?? ""}
+            onChange={(event) => setForm((f) => ({ ...f, googleReviewUrl: event.target.value.trim() }))} />
+          <div style={{ fontSize: 11, color: "#9999b0", marginTop: 5 }}>Added to the thank-you WhatsApp the day after a visit. Get it from your Google Business Profile → &ldquo;Ask for reviews&rdquo;. Leave empty for none.</div>
         </Field>
 
         <Field label="Styling Chairs">
@@ -859,6 +868,8 @@ interface WhatsAppSettings {
   autoFollowup: boolean;
   /** Rebooking reminders (lib/rebook.ts). Absent = on. */
   autoRebook?: boolean;
+  /** Bridal prep WhatsApps (lib/bridal.ts). Absent = on. */
+  autoBridal?: boolean;
   followupDelayMinutes: number;
   autoCancellation: boolean;
   cancellationDelayMinutes: number;
@@ -1183,6 +1194,7 @@ function WhatsAppSection() {
     "autoConfirmation",
     "autoFollowup",
     "autoRebook",
+    "autoBridal",
     "autoCancellation",
     "autoLowStock",
     "autoGroupBooking",
@@ -1723,6 +1735,13 @@ function WhatsAppSection() {
           enabled={isEnabled && form.autoRebook !== false}
           disabled={!isEnabled}
           onToggle={() => set("autoRebook", form.autoRebook === false)}
+        />
+        <AutoRow
+          label="Bridal Prep Messages"
+          hint="For bookings with bridal details: skincare reminders 30, 15 and 7 days before, and venue + reporting time the day before"
+          enabled={isEnabled && form.autoBridal !== false}
+          disabled={!isEnabled}
+          onToggle={() => set("autoBridal", form.autoBridal === false)}
         />
         <AutoRow
           label="Cancellation Win-back"
