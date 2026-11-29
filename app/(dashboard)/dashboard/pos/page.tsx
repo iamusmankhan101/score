@@ -10,7 +10,7 @@ import {
   ScanBarcode, Lock, PauseCircle, PlayCircle, Camera, CalendarPlus,
 } from "lucide-react";
 import { EasypaisaLogo, JazzCashLogo } from "@/components/wallet-logos";
-import { adjustPoints, awardPoints, redeemPoints, type LoyaltySettings } from "@/lib/loyalty";
+import { adjustPoints, awardPoints, redeemPoints, stampProgressLine, type LoyaltySettings } from "@/lib/loyalty";
 import SalonInvoicePrint from "@/components/salon-invoice-print";
 import SalonInvoiceEdit from "@/components/salon-invoice-edit";
 import {
@@ -972,6 +972,8 @@ export default function POSPage() {
           : c);
       }
 
+      // The client as they stand after this sale (fresh stamp/points balance for the receipt).
+      let receiptClient: Client | null = selectedClient;
       if (selectedClient?.id) {
         let updatedClient: Client = {
           ...(updatedClients.find(c => c.id === selectedClient.id) ?? selectedClient),
@@ -1005,6 +1007,7 @@ export default function POSPage() {
           ? updatedClients.map(c => c.id === selectedClient.id ? updatedClient : c)
           : [updatedClient, ...updatedClients]; // client was quick-added and not yet in localStorage
         setSelectedClient(updatedClient); // keep selectedClient fresh in the current session
+        receiptClient = updatedClient;
         console.log("[POS loyalty] saved. pts in saved client:", updatedClients.find(c => c.id === selectedClient.id)?.loyaltyPoints ?? 0);
       } else {
         console.log("[POS loyalty] SKIPPED — selectedClient?.id is falsy:", selectedClient?.id);
@@ -1014,14 +1017,14 @@ export default function POSPage() {
 
       setLastInvoice(invoice);
       setPrintInvoice(invoice);
-      await sendReceiptWA(invoice, selectedClient);
+      await sendReceiptWA(invoice, receiptClient);
       if (posPlan.id === "starter") {
         // Best-effort: the awaits above may have already used up the click's
         // "user activation" window, so the browser can silently block this —
         // the WhatsApp button in the success banner below is the guaranteed
         // fallback for that case.
         waTabUsed = true;
-        openWhatsAppThankYou(invoice, selectedClient, waTab);
+        openWhatsAppThankYou(invoice, receiptClient, waTab);
       }
       setCompleted(true);
       // Products this sale's services use up (e.g. a fifth of a dye tube).
@@ -1083,6 +1086,7 @@ export default function POSPage() {
       ...(invoice.status === "unpaid" ? [`Paid so far: ${pkr(0)}`, `Remaining balance: ${pkr(invoice.total)}`] : []),
       ...(invoice.status === "partial" && invoice.creditSale ? [`Paid so far: ${pkr(invoice.advanceAmount ?? 0)}`, `Remaining balance: ${pkr(invoice.total - (invoice.advanceAmount ?? 0))}`] : []),
       ...(invoice.balanceInvoiceOf && invoice.creditParentNumber ? [`Payment received for credit invoice ${invoice.creditParentNumber}`, `Remaining balance: ${pkr(invoice.creditRemaining ?? 0)}`] : []),
+      ...(() => { const l = isAdvanceInvoice(invoice) ? "" : stampProgressLine(client.loyaltyPoints ?? 0, loyaltySettings); return l ? ["", l] : []; })(),
     ].join("\n");
     // Emoji survive a JSON body fine (the automated WhatsApp Business API send
     // above), but a wa.me link passes the message through a URL query string

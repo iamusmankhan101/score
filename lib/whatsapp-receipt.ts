@@ -1,11 +1,30 @@
 import { advanceThanks, isAdvanceInvoice, type SalonInvoice } from "@/lib/salon-invoices";
 import { settingsStore } from "@/lib/settings-store";
 import { fillTemplate, normalizePhone } from "@/lib/whatsapp-scheduler";
+import { stampProgressLine, type LoyaltySettings } from "@/lib/loyalty";
 
 export type ReceiptQueueResult = "queued" | "failed" | "skipped";
 
 /** Leads the caption when an edited invoice is sent again, so the client knows which copy counts. */
 const UPDATED_INVOICE_TEXT = "Your invoice has been updated. Please find the revised copy attached — it replaces the one sent earlier.";
+
+let bookingUrlCache: Promise<string> | null = null;
+/** The salon's /book/<slug> link, fetched once per page load ("" if it can't be had). */
+export function getBookingUrl(): Promise<string> {
+  bookingUrlCache ??= fetch("/api/booking-link", { cache: "no-store" })
+    .then((r) => r.json() as Promise<{ ok?: boolean; url?: string }>)
+    .then((d) => (d.ok && d.url) || "")
+    .catch(() => { bookingUrlCache = null; return ""; });
+  return bookingUrlCache;
+}
+
+/** Stamp-card progress plus a "book next visit" link, for after a sale. "" when stamp mode is off. */
+export async function stampReceiptText(balance: number): Promise<string> {
+  const line = stampProgressLine(balance, settingsStore.loyalty as LoyaltySettings);
+  if (!line) return "";
+  const url = await getBookingUrl();
+  return url ? `${line}\nBook your next visit: ${url}` : line;
+}
 
 /**
  * Queues the invoice PDF to the client on WhatsApp (see /api/whatsapp/queue-pos-receipt).
@@ -16,7 +35,7 @@ const UPDATED_INVOICE_TEXT = "Your invoice has been updated. Please find the rev
  */
 export async function queueInvoiceReceipt(
   invoice: SalonInvoice,
-  client: { name: string; phone?: string },
+  client: { name: string; phone?: string; loyaltyPoints?: number },
   opts: { resend?: boolean } = {},
 ): Promise<ReceiptQueueResult> {
   if (!client.phone) return "skipped";
@@ -35,6 +54,11 @@ export async function queueInvoiceReceipt(
       thankYouText = advanceThanks(client.name, salon.name); // not "thanks for visiting today" — nothing has been done yet
     } else if (ws.autoPosThankYou !== false && thankYouTpl) {
       thankYouText = fillTemplate(thankYouTpl, { name: client.name, salon_name: salon.name });
+    }
+    // Only a sale that just updated the client's stamps passes their balance.
+    if (!isAdvanceInvoice(invoice) && typeof client.loyaltyPoints === "number") {
+      const stamps = await stampReceiptText(client.loyaltyPoints);
+      if (stamps) thankYouText = thankYouText ? `${thankYouText}\n\n${stamps}` : stamps;
     }
   }
 

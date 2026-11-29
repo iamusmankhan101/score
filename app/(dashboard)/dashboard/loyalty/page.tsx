@@ -650,8 +650,58 @@ function SettingsPanel({ onClose }: { onClose: () => void }) {
             </div>
           </div>
 
+          {/* Stamp card mode */}
+          <div style={{ padding: "12px 16px", background: "#f7f7fb", borderRadius: 12, display: "flex", flexDirection: "column", gap: 12 }}>
+            <div>
+              <div style={{ fontSize: 14, fontWeight: 700, color: "#1a1a2e" }}>How clients collect rewards</div>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginTop: 8 }}>
+                {([[false, "Points", "e.g. 1 pt per Rs. 100"], [true, "Stamp card", "e.g. 1 stamp per Rs. 500"]] as const).map(([stamp, label, hint]) => {
+                  const on = !!form.stampCard === stamp;
+                  return (
+                    <button key={label} type="button"
+                      onClick={() => setForm((f) => {
+                        if (!!f.stampCard === stamp) return f;
+                        // Each mode keeps its own earning rate, so switching back restores it.
+                        return stamp
+                          ? { ...f, stampCard: true, savedPointsRate: f.pointsPerRupee, pointsPerRupee: f.savedStampRate || 1 / 500, stampsPerCard: f.stampsPerCard || 10 }
+                          : { ...f, stampCard: false, savedStampRate: f.pointsPerRupee, pointsPerRupee: f.savedPointsRate || 0.01 };
+                      })}
+                      style={{ padding: "10px 12px", borderRadius: 10, cursor: "pointer", textAlign: "left",
+                        border: `1.5px solid ${on ? "#7C3AED" : "#e8e8f0"}`, background: on ? "#f3eefe" : "#fff" }}>
+                      <div style={{ fontSize: 13, fontWeight: 800, color: on ? "#7C3AED" : "#1a1a2e" }}>{label}</div>
+                      <div style={{ fontSize: 11, color: "#9898b0" }}>{hint}</div>
+                    </button>
+                  );
+                })}
+              </div>
+              {form.stampCard !== !!s.stampCard && (
+                <div style={{ fontSize: 11, color: "#92400e", background: "#fffbeb", borderRadius: 8, padding: "6px 10px", marginTop: 8 }}>
+                  Clients keep their current balance as-is (e.g. 120 points become 120 stamps). Adjust balances on the leaderboard if needed.
+                </div>
+              )}
+            </div>
+            {form.stampCard && (
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+                <label style={{ fontSize: 12, fontWeight: 700, color: "#5a5a7a" }}>
+                  Bill amount for 1 stamp (Rs.)
+                  <input type="number" step="50" min="1" value={form.pointsPerRupee > 0 ? Math.round(1 / form.pointsPerRupee) : ""}
+                    onChange={(e) => { const rs = parseFloat(e.target.value) || 0; setForm((f) => ({ ...f, pointsPerRupee: rs > 0 ? 1 / rs : 0 })); }}
+                    style={{ ...INPUT, marginTop: 6 }} />
+                </label>
+                <label style={{ fontSize: 12, fontWeight: 700, color: "#5a5a7a" }}>
+                  Stamps to fill the card
+                  <input type="number" step="1" min="1" value={form.stampsPerCard ?? 10}
+                    onChange={F("stampsPerCard", true)} style={{ ...INPUT, marginTop: 6 }} />
+                </label>
+                <div style={{ gridColumn: "1 / -1", fontSize: 11, color: "#9898b0" }}>
+                  e.g. 500 and 10 = one stamp per Rs. 500 bill, any service. Add the free service below under rewards, costing {form.stampsPerCard ?? 10} stamps.
+                </div>
+              </div>
+            )}
+          </div>
+
           {/* Earning rate */}
-          <div>
+          {!form.stampCard && <div>
             <label style={{ fontSize: 12, fontWeight: 700, color: "#5a5a7a", display: "block", marginBottom: 6 }}>
               Points per Rupee spent
             </label>
@@ -663,7 +713,7 @@ function SettingsPanel({ onClose }: { onClose: () => void }) {
             <div style={{ fontSize: 11, color: "#9898b0", marginTop: 4 }}>
               e.g. 0.01 = 1 pt per Rs. 100 · 0.1 = 1 pt per Rs. 10
             </div>
-          </div>
+          </div>}
 
           {/* Redemption value */}
           <div>
@@ -692,6 +742,21 @@ function SettingsPanel({ onClose }: { onClose: () => void }) {
             />
             <div style={{ fontSize: 11, color: "#9898b0", marginTop: 4 }}>
               e.g. 1000 — when a referred client pays for their first visit, they and whoever referred them each get Rs. 1,000 in points. Set &ldquo;Referred by&rdquo; on the client&rsquo;s profile. 0 = off.
+            </div>
+          </div>
+
+          {/* Welcome gift */}
+          <div>
+            <label style={{ fontSize: 12, fontWeight: 700, color: "#5a5a7a", display: "block", marginBottom: 6 }}>
+              Welcome gift for new clients ({form.stampCard ? "stamps" : "points"})
+            </label>
+            <input
+              type="number" step="1" min="0" value={form.welcomeBonus ?? 0}
+              onChange={F("welcomeBonus", true)}
+              style={INPUT}
+            />
+            <div style={{ fontSize: 11, color: "#9898b0", marginTop: 4 }}>
+              e.g. 2 — a new client starts with 2 free {form.stampCard ? "stamps" : "points"} on their first paid visit, so their card never looks empty. 0 = off.
             </div>
           </div>
 
@@ -1038,3 +1103,5 @@ export default function LoyaltyPage() {
     </div>
   );
 }
+
+const INPUT: React.CSSProperties = { width: "100%", padding: "10px 12px", borderRadius: 10, border: "1.5px solid #e8e8f0", fontSize: 14, outline: "none", boxSizing: "border-box" };

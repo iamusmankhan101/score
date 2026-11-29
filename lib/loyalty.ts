@@ -21,6 +21,18 @@ export interface LoyaltySettings {
    * points at the redemption rate.
    */
   referralCredit?: number;
+  /**
+   * Stamp-card mode: the same points under the hood (1 stamp = 1 point, earned
+   * at pointsPerRupee = 1 / Rs-per-stamp), shown to clients as a card of
+   * `stampsPerCard` circles, with a progress line on the WhatsApp receipt.
+   */
+  stampCard?: boolean;
+  stampsPerCard?: number;
+  /** The other mode's earning rate, kept so switching points ⇄ stamps restores it. */
+  savedPointsRate?: number;
+  savedStampRate?: number;
+  /** Points/stamps a brand-new client gets on their first paid visit (0 = off). */
+  welcomeBonus?: number;
 }
 
 export interface LoyaltyReward {
@@ -99,17 +111,40 @@ export function awardPoints(
   settings: LoyaltySettings,
   appointmentId?: string,
 ): Client {
-  if (!settings.enabled) { console.log("[awardPoints] skipped: loyalty disabled"); return client; }
+  if (!settings.enabled) return client;
+  let updated = client;
+  // Welcome gift: once, and only for a genuinely new client (this is their
+  // first visit and they have never earned anything), so turning it on never
+  // hands a bonus to every existing regular.
+  const bonus = Math.max(0, Math.floor(Number(settings.welcomeBonus) || 0));
+  if (bonus > 0 && !client.welcomeBonusAt && !(client.loyaltyPointsEarned ?? 0) && (client.totalVisits ?? 0) <= 1) {
+    updated = {
+      ...client,
+      loyaltyPoints: (client.loyaltyPoints ?? 0) + bonus,
+      loyaltyPointsEarned: bonus,
+      welcomeBonusAt: new Date().toISOString(),
+    };
+    appendHistory({ clientId: client.id, type: "adjust", points: bonus, note: "Welcome gift", appointmentId }, updated);
+  }
   const pts = calcPointsToEarn(amount, settings.pointsPerRupee);
-  console.log("[awardPoints] amount:", amount, "ppr:", settings.pointsPerRupee, "pts:", pts);
-  if (pts <= 0) { console.log("[awardPoints] skipped: pts=0 (amount too small)"); return client; }
-  const updated = {
-    ...client,
-    loyaltyPoints:       (client.loyaltyPoints       ?? 0) + pts,
-    loyaltyPointsEarned: (client.loyaltyPointsEarned ?? 0) + pts,
+  if (pts <= 0) return updated;
+  updated = {
+    ...updated,
+    loyaltyPoints:       (updated.loyaltyPoints       ?? 0) + pts,
+    loyaltyPointsEarned: (updated.loyaltyPointsEarned ?? 0) + pts,
   };
   appendHistory({ clientId: client.id, type: "earn", points: pts, note: `Earned for Rs. ${amount} appointment`, appointmentId }, updated);
   return updated;
+}
+
+/** Stamp-card receipt line, e.g. "You now have 7/10 stamps — just 3 more for your free reward!". Empty when stamp mode is off. */
+export function stampProgressLine(balance: number, settings: Partial<LoyaltySettings> | undefined): string {
+  if (!settings?.enabled || !settings.stampCard) return "";
+  const size = Math.max(1, Math.floor(Number(settings.stampsPerCard) || 10));
+  const have = Math.max(0, Math.floor(balance));
+  if (have >= size) return `🎁 Your stamp card is full (${have}/${size}) — your free reward is ready on your next visit!`;
+  const left = size - have;
+  return `⭐ You now have ${have}/${size} stamps — just ${left} more for your free reward!`;
 }
 
 /** Recompute a single client's earned points from their completed appointments.

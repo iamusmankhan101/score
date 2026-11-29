@@ -15,12 +15,14 @@ export interface PublicLoyalty {
   rewards?: { serviceId: string; points: number }[];
 }
 
-export default function LoyaltyRewardsList({ loyalty, services, balance, accent = "#7C3AED", currency = "PKR" }: {
+export default function LoyaltyRewardsList({ loyalty, services, balance, accent = "#7C3AED", currency = "PKR", unit = "points" }: {
   loyalty?: PublicLoyalty;
   services: { id: string; name: string; price?: number }[];
   balance?: number;
   accent?: string;
   currency?: string;
+  /** "stamps" on a stamp-card salon. */
+  unit?: "points" | "stamps";
 }) {
   if (!loyalty?.enabled) return null;
   const rewards = (loyalty.rewards ?? [])
@@ -56,11 +58,11 @@ export default function LoyaltyRewardsList({ loyalty, services, balance, accent 
               <span style={{ display: "block", fontSize: 14, fontWeight: 750, color: "#1a1a2e" }}>Free {r.service!.name}</span>
               <span style={{ display: "block", fontSize: 12, color: "#8b8ba3", marginTop: 1 }}>
                 {known
-                  ? (claimable ? "You can claim this on your next visit" : `${(r.points - balance!).toLocaleString()} more points to go`)
+                  ? (claimable ? "You can claim this on your next visit" : `${(r.points - balance!).toLocaleString()} more ${unit} to go`)
                   : r.service!.price ? `Worth ${money(r.service!.price)}` : "Ask at the salon"}
               </span>
             </span>
-            <span style={{ fontSize: 13, fontWeight: 800, color: accent, whiteSpace: "nowrap" }}>{r.points.toLocaleString()} pts</span>
+            <span style={{ fontSize: 13, fontWeight: 800, color: accent, whiteSpace: "nowrap" }}>{r.points.toLocaleString()} {unit === "stamps" ? "stamps" : "pts"}</span>
           </div>
         );
       })}

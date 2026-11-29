@@ -180,6 +180,8 @@ export interface Client {
   referredBy?: string;
   /** ISO time that credit was given — set once, so it's never paid twice. */
   referralRewardedAt?: string;
+  /** ISO time the loyalty welcome gift was given — set once. */
+  welcomeBonusAt?: string;
 }
 
 /** A treatment a membership includes, so many times per calendar month. */
