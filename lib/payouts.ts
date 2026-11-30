@@ -244,7 +244,11 @@ function localDate(iso: string, timeZone: string): string {
 }
 
 /** Extra pay for after-hours work under the salon's rule. */
-export function afterHoursPay(work: AfterHoursWork, rule: StaffRules["afterHours"]): number {
+export function afterHoursPay(work: AfterHoursWork, rule: StaffRules["afterHours"], participatingStaff = 1): number {
   if (!rule.enabled || work.count === 0) return 0;
-  return Math.round(rule.mode === "percent" ? work.value * (rule.value || 0) / 100 : work.count * (rule.value || 0));
+  if (rule.mode === "percent") return Math.round(work.value * (rule.value || 0) / 100);
+  const pool = rule.value || 0;
+  return rule.fixedAllocation === "shared"
+    ? Math.round(pool / Math.max(1, participatingStaff))
+    : Math.round(work.count * pool);
 }

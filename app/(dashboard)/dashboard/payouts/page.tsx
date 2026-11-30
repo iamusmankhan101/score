@@ -47,7 +47,7 @@ const label: React.CSSProperties = { fontSize: 11, fontWeight: 700, color: "#989
 
 // ── Process Payout Modal ────────────────────────────────────────────────────
 function ProcessPayoutModal({ staff, appointments, services, payouts, onClose, onSave }: {
-  staff: Staff; appointments: Appointment[]; services: Service[]; payouts: Payout[]; onClose: () => void;
+  staff: Staff; appointments: Appointment[]; services: Service[]; payouts: Payout[]; staffMembers: Staff[]; onClose: () => void;
   onSave: (p: Omit<Payout, "id" | "createdAt">) => void;
 }) {
   const lastEnd = lastPayoutEnd(staff.id, payouts);
@@ -156,7 +156,15 @@ function ProcessPayoutModal({ staff, appointments, services, payouts, onClose, o
       : { count: 0, value: 0 },
     [rules.afterHours.enabled, rules.afterHours.after, staffRef, appointments, services, invoices, form.periodStart, form.periodEnd],
   );
-  const lateWorkPay = afterHoursPay(lateWork, rules.afterHours);
+  const participatingStaff = useMemo(() => {
+    if (!rules.afterHours.enabled || rules.afterHours.mode !== "fixed" || rules.afterHours.fixedAllocation !== "shared") return 1;
+    return staffMembers.filter((member) => member.isActive).filter((member) =>
+      afterHoursWork({ id: member.id, name: member.name }, appointments, services, invoices,
+        form.periodStart, form.periodEnd, rules.afterHours.after,
+        timezoneFromSettings(settingsStore as unknown as Record<string, unknown>)).count > 0
+    ).length || 1;
+  }, [rules.afterHours.enabled, rules.afterHours.mode, rules.afterHours.fixedAllocation, rules.afterHours.after, staffMembers, appointments, services, invoices, form.periodStart, form.periodEnd]);
+  const lateWorkPay = afterHoursPay(lateWork, rules.afterHours, participatingStaff);
   const adjustment = Number(form.adjustment) || 0;
   const total = baseAmount + lateWorkPay - finesTotal + adjustment;
 
@@ -419,7 +427,7 @@ function ProcessPayoutModal({ staff, appointments, services, payouts, onClose, o
 
           {lateWorkPay > 0 && (
             <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, color: "#059669", padding: "0 2px" }}>
-              <span>After-hours work ({lateWork.count} service{lateWork.count === 1 ? "" : "s"} after {rules.afterHours.after})</span>
+              <span>After-hours work ({lateWork.count} service{lateWork.count === 1 ? "" : "s"} after {rules.afterHours.after}{rules.afterHours.mode === "fixed" && rules.afterHours.fixedAllocation === "shared" ? ` · split across ${participatingStaff}` : ""})</span>
               <span style={{ fontWeight: 700 }}>+ {fmt(lateWorkPay)}</span>
             </div>
           )}
@@ -616,6 +624,8 @@ export default function PayoutsPage() {
   };
 
   const activeStaff = staffList.filter((s) => s.isActive);
+  const afterHoursRules = resolveStaffRules(settingsStore.staffRules).afterHours;
+  const salonTimezone = timezoneFromSettings(settingsStore as unknown as Record<string, unknown>);
 
   const stats = useMemo(() => {
     const pending = payouts.filter((p) => p.status === "pending");
@@ -642,6 +652,7 @@ export default function PayoutsPage() {
           appointments={appointments}
           services={services}
           payouts={payouts}
+          staffMembers={activeStaff}
           onClose={() => setProcessingFor(null)}
           onSave={handleAddPayout}
         />
@@ -737,10 +748,17 @@ export default function PayoutsPage() {
               s.upsellCommissionRate,
             );
             const estFines = finesInPeriod(s.fines, periodStart, todayStr()).reduce((sum, f) => sum + f.amount, 0);
+            const estLateWork = afterHoursRules.enabled
+              ? afterHoursWork(s, appointments, services, invoices, periodStart, todayStr(), afterHoursRules.after, salonTimezone)
+              : { count: 0, value: 0 };
+            const estLateParticipants = afterHoursRules.enabled && afterHoursRules.mode === "fixed" && afterHoursRules.fixedAllocation === "shared"
+              ? activeStaff.filter((member) => afterHoursWork(member, appointments, services, invoices, periodStart, todayStr(), afterHoursRules.after, salonTimezone).count > 0).length || 1
+              : 1;
+            const estAfterHours = afterHoursPay(estLateWork, afterHoursRules, estLateParticipants);
             const estimated = (payType === "commission" ? Math.round(revenue * (s.commissionRate ?? 0) / 100)
               : payType === "both" ? Math.round(revenue * (s.commissionRate ?? 0) / 100) + estSalary
               : payType === "daily" ? estDaily
-              : estSalary) + estFuel + estUpsell - estFines;
+              : estSalary) + estFuel + estUpsell + estAfterHours - estFines;
             return (
               <div key={s.id} style={{ background: "#fff", padding: "20px", display: "flex", flexDirection: "column", gap: 14, border: "1px solid #ebebf0", borderRadius: 16 }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
@@ -771,6 +789,9 @@ export default function PayoutsPage() {
                     )}
                     {estFines > 0 && (
                       <div style={{ fontSize: 10, color: "#dc2626", fontWeight: 700, marginTop: 2 }}>after {fmt(estFines)} fines</div>
+                    )}
+                    {estAfterHours > 0 && (
+                      <div style={{ fontSize: 10, color: "#059669", fontWeight: 700, marginTop: 2 }}>incl. {fmt(estAfterHours)} after-hours</div>
                     )}
                   </div>
                 </div>

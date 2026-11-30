@@ -35,6 +35,8 @@ const work = afterHoursWork(staff, appts, services, invoices, "2026-11-01", "202
 assert.deepEqual(work, { count: 2, value: 4500 });
 assert.equal(afterHoursPay(work, { enabled: true, after: "21:00", mode: "percent", value: 10 }), 450);
 assert.equal(afterHoursPay(work, { enabled: true, after: "21:00", mode: "fixed", value: 300 }), 600);
+assert.equal(afterHoursPay(work, { enabled: true, after: "21:00", mode: "fixed", value: 1000, fixedAllocation: "shared" }, 2), 500);
+assert.equal(afterHoursPay(work, { enabled: true, after: "21:00", mode: "fixed", value: 1000, fixedAllocation: "shared" }, 1), 1000);
 assert.equal(afterHoursPay(work, { enabled: false, after: "21:00", mode: "fixed", value: 300 }), 0);
 // Marked done the next morning → falls back to the booked end time (9 PM, not after) → not counted.
 assert.equal(afterHoursWork(staff, [appt("next", "2026-11-21T06:00:00Z", 3000)], services, [], "2026-11-01", "2026-11-30", "21:00").count, 0);

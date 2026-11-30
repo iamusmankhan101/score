@@ -27,7 +27,14 @@ export interface FineReason { label: string; amount: number }
 
 export interface StaffRules {
   fineReasons: FineReason[];
-  afterHours: { enabled: boolean; after: string; mode: "percent" | "fixed"; value: number };
+  afterHours: {
+    enabled: boolean;
+    after: string;
+    mode: "percent" | "fixed";
+    value: number;
+    /** When fixed, pay one shared pool or the amount for every service. */
+    fixedAllocation?: "shared" | "perService";
+  };
 }
 
 /** A starting list every salon can edit. Amount 0 = typed in each time (e.g. a refund recovered). */
@@ -39,7 +46,7 @@ export const DEFAULT_STAFF_RULES: StaffRules = {
     { label: "Client complaint (verified)", amount: 200 },
     { label: "Refund recovery", amount: 0 },
   ],
-  afterHours: { enabled: false, after: "21:00", mode: "percent", value: 10 },
+  afterHours: { enabled: false, after: "21:00", mode: "percent", value: 10, fixedAllocation: "shared" },
 };
 
 export function resolveStaffRules(saved: Partial<StaffRules> | undefined): StaffRules {

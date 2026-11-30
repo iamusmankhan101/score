@@ -138,12 +138,18 @@ export function StaffRulesModal({ onClose }: { onClose: () => void }) {
               <input style={inp} type="time" value={ah.after} onChange={(e) => setAh({ after: e.target.value || "21:00" })} /></label>
             <label style={{ display: "flex", flexDirection: "column", gap: 6 }}><span style={label}>Pay as</span>
               <select style={inp} value={ah.mode} onChange={(e) => setAh({ mode: e.target.value as "percent" | "fixed" })}>
-                <option value="percent">% of service</option><option value="fixed">Rs per service</option>
+                <option value="percent">% of service</option><option value="fixed">Rs amount</option>
               </select></label>
             <label style={{ display: "flex", flexDirection: "column", gap: 6 }}><span style={label}>{ah.mode === "percent" ? "Percent" : "Amount"}</span>
-              <input style={inp} type="number" min={0} value={ah.value || ""} onChange={(e) => setAh({ value: Math.max(0, Number(e.target.value) || 0) })} /></label>
+              <input style={inp} type="number" min={0} value={ah.value || ""} onChange={(e) => setAh({ value: Math.max(0, Number(e.target.value) || 0) })} placeholder={ah.mode === "fixed" ? "e.g. 1000" : "e.g. 10"} /></label>
+            {ah.mode === "fixed" && <label style={{ display: "flex", flexDirection: "column", gap: 6 }}><span style={label}>Fixed amount applies</span>
+              <select style={inp} value={ah.fixedAllocation} onChange={(e) => setAh({ fixedAllocation: e.target.value as "shared" | "perService" })}>
+                <option value="shared">Shared pool</option><option value="perService">Per service</option>
+              </select></label>}
             <div style={{ gridColumn: "1 / -1", fontSize: 11, color: "#9898b0" }}>
-              Counts bookings marked completed after this time, and walk-in sales rung up after it, for the stylist on them. Added to her payout.
+              {ah.mode === "fixed" && ah.fixedAllocation === "shared"
+                ? "The total pool is divided equally between staff who did after-hours work in this payout period. One eligible staff member receives the full amount."
+                : "Counts bookings marked completed after this time, and walk-in sales rung up after it, for the stylist on them. Added to her payout."}
             </div>
           </div>
         )}
