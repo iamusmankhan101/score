@@ -791,16 +791,19 @@ function PrescriptionsTab({ client, data, onChange, rxFor, onRxStarted }: { clie
     if (now < new Date(now.getFullYear(), birth.getMonth(), birth.getDate())) age--;
     return age >= 0 ? String(age) : "";
   };
+  const defaultSignatureNames = () => /mehak/i.test(String((settingsStore.salon as { name?: string }).name ?? ""))
+    ? ["Dr. Maryam Tasleem", "Dr. Khaliq ur Rahman", "Naveed Ali"]
+    : [];
   const [editing, setEditing] = useState<Prescription | null>(() => {
     const appt = rxFor ? data.appointments.find((x) => x.id === rxFor && x.clientId === client.id) : undefined;
-    return appt ? { id: newId("rx"), clientId: client.id, date: todayKey(), patientAge: patientAge(client.dob), patientSex: client.gender, patientContact: client.phone, items: [{ time: "Morning", product: "" }], createdAt: new Date().toISOString(),
+    return appt ? { id: newId("rx"), clientId: client.id, date: todayKey(), patientAge: patientAge(client.dob), patientSex: client.gender, patientContact: client.phone, signatures: defaultSignatureNames(), items: [{ time: "Morning", product: "" }], createdAt: new Date().toISOString(),
       appointmentId: appt.id, treatment: appt.serviceNames.join(", "), practitionerId: appt.staffId || undefined, practitionerName: appt.staffName || undefined } : null;
   });
   const [error, setError] = useState("");
   const [sendState, runSend] = useSendState();
   const auto = autoWhatsApp();
   const mine = data.prescriptions.filter((p) => p.clientId === client.id).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  const blank = (): Prescription => ({ id: newId("rx"), clientId: client.id, date: todayKey(), patientAge: patientAge(client.dob), patientSex: client.gender, patientContact: client.phone, items: [{ time: "Morning", product: "" }], createdAt: new Date().toISOString() });
+  const blank = (): Prescription => ({ id: newId("rx"), clientId: client.id, date: todayKey(), patientAge: patientAge(client.dob), patientSex: client.gender, patientContact: client.phone, signatures: defaultSignatureNames(), items: [{ time: "Morning", product: "" }], createdAt: new Date().toISOString() });
   // Arriving from a visit (?rx=): the form opens already set to that treatment and that visit's doctor.
   useEffect(() => { if (rxFor) onRxStarted?.(); }, [rxFor]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -928,7 +931,7 @@ function PrescriptionForm({ initial, staff, services, client, concerns, onClose,
       <button type="button" onClick={() => setRx({ ...rx, items: [...rx.items, { time: rx.items[rx.items.length - 1]?.time ?? "Morning", product: "" }] })} style={{ ...BTN_GHOST, marginBottom: 12 }}><Plus size={13} /> Add line</button>
       <Field label="Advice / follow-up"><textarea rows={2} value={rx.notes ?? ""} onChange={(e) => setRx({ ...rx, notes: e.target.value })} placeholder="Advice, follow-up, and aftercare" style={{ ...INP, resize: "vertical" }} /></Field>
       <Field label="Signature names"><div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 8 }}>
-        {[0, 1, 2].map((i) => <input key={i} value={rx.signatures?.[i] ?? ""} onChange={(e) => { const signatures = [...(rx.signatures ?? [])]; signatures[i] = e.target.value; setRx({ ...rx, signatures }); }} placeholder={`Signature ${i + 1}`} style={INP} />)}
+        {[0, 1, 2].map((i) => <input key={i} value={rx.signatures?.[i] ?? ""} onChange={(e) => { const signatures = [...(rx.signatures ?? [])]; signatures[i] = e.target.value; setRx({ ...rx, signatures }); }} placeholder={`Signature ${i + 1}`} aria-label={`Signature ${i + 1} name`} style={INP} />)}
       </div></Field>
       <div style={{ display: "flex", gap: 8, marginTop: 16, flexWrap: "wrap" }}>
         <button type="button" disabled={items.length === 0} onClick={() => onSave({ ...rx, items })} style={{ ...BTN, opacity: items.length ? 1 : 0.5 }}><Check size={14} /> Save prescription</button>
