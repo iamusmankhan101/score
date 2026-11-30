@@ -784,16 +784,23 @@ function AccessLogTab({ client }: { client: Client }) {
 // ─── Prescriptions ───────────────────────────────────────────────────────────
 
 function PrescriptionsTab({ client, data, onChange, rxFor, onRxStarted }: { client: Client; data: Data; onChange: () => void; rxFor?: string | null; onRxStarted?: () => void }) {
+  const patientAge = (dob?: string) => {
+    if (!dob) return "";
+    const birth = new Date(`${dob}T00:00:00`), now = new Date();
+    let age = now.getFullYear() - birth.getFullYear();
+    if (now < new Date(now.getFullYear(), birth.getMonth(), birth.getDate())) age--;
+    return age >= 0 ? String(age) : "";
+  };
   const [editing, setEditing] = useState<Prescription | null>(() => {
     const appt = rxFor ? data.appointments.find((x) => x.id === rxFor && x.clientId === client.id) : undefined;
-    return appt ? { id: newId("rx"), clientId: client.id, date: todayKey(), items: [{ time: "Morning", product: "" }], createdAt: new Date().toISOString(),
+    return appt ? { id: newId("rx"), clientId: client.id, date: todayKey(), patientAge: patientAge(client.dob), patientSex: client.gender, patientContact: client.phone, items: [{ time: "Morning", product: "" }], createdAt: new Date().toISOString(),
       appointmentId: appt.id, treatment: appt.serviceNames.join(", "), practitionerId: appt.staffId || undefined, practitionerName: appt.staffName || undefined } : null;
   });
   const [error, setError] = useState("");
   const [sendState, runSend] = useSendState();
   const auto = autoWhatsApp();
   const mine = data.prescriptions.filter((p) => p.clientId === client.id).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  const blank = (): Prescription => ({ id: newId("rx"), clientId: client.id, date: todayKey(), items: [{ time: "Morning", product: "" }], createdAt: new Date().toISOString() });
+  const blank = (): Prescription => ({ id: newId("rx"), clientId: client.id, date: todayKey(), patientAge: patientAge(client.dob), patientSex: client.gender, patientContact: client.phone, items: [{ time: "Morning", product: "" }], createdAt: new Date().toISOString() });
   // Arriving from a visit (?rx=): the form opens already set to that treatment and that visit's doctor.
   useEffect(() => { if (rxFor) onRxStarted?.(); }, [rxFor]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -877,10 +884,16 @@ function PrescriptionForm({ initial, staff, services, client, concerns, onClose,
         <input list="rx-treatments" value={rx.treatment ?? ""} onChange={(e) => setRx({ ...rx, treatment: e.target.value || undefined })} placeholder="Treatment this follows (optional)" style={{ ...INP, marginBottom: 12 }} />
         <datalist id="rx-treatments">{services.filter((sv) => sv.isActive !== false).map((sv) => <option key={sv.id} value={sv.name} />)}</datalist>
       </Field>
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 2fr", gap: 10, marginBottom: 12 }}>
+        <Field label="Age"><input value={rx.patientAge ?? ""} onChange={(e) => setRx({ ...rx, patientAge: e.target.value })} placeholder="e.g. 32" style={INP} /></Field>
+        <Field label="Sex"><select value={rx.patientSex ?? ""} onChange={(e) => setRx({ ...rx, patientSex: e.target.value || undefined })} style={INP}><option value="">—</option><option value="female">Female</option><option value="male">Male</option><option value="other">Other</option></select></Field>
+        <Field label="Contact"><input value={rx.patientContact ?? ""} onChange={(e) => setRx({ ...rx, patientContact: e.target.value })} placeholder="Patient phone" style={INP} /></Field>
+      </div>
       <Field label="Diagnosis / condition">
         <input list="rx-diagnoses" value={rx.diagnosis ?? ""} onChange={(e) => setRx({ ...rx, diagnosis: e.target.value })} placeholder="e.g. Acne, Melasma, Eczema — type or pick" style={{ ...INP, marginBottom: 12 }} />
         <datalist id="rx-diagnoses">{suggestions.map((d) => <option key={d} value={d} />)}</datalist>
       </Field>
+      <Field label="Clinical findings"><textarea rows={2} value={rx.clinicalFindings ?? ""} onChange={(e) => setRx({ ...rx, clinicalFindings: e.target.value })} placeholder="Clinical findings / condition details" style={{ ...INP, resize: "vertical", marginBottom: 12 }} /></Field>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 12, marginBottom: 14 }}>
         <Field label="Start from template">
           <select value="" onChange={(e) => { const t = templates.find((x) => x.id === e.target.value); if (t) setRx({ ...rx, items: t.items.map((i) => ({ ...i })), notes: t.notes ?? rx.notes }); }} style={INP}>
@@ -913,7 +926,10 @@ function PrescriptionForm({ initial, staff, services, client, concerns, onClose,
         </div>
       ))}
       <button type="button" onClick={() => setRx({ ...rx, items: [...rx.items, { time: rx.items[rx.items.length - 1]?.time ?? "Morning", product: "" }] })} style={{ ...BTN_GHOST, marginBottom: 12 }}><Plus size={13} /> Add line</button>
-      <Field label="Notes"><textarea rows={2} value={rx.notes ?? ""} onChange={(e) => setRx({ ...rx, notes: e.target.value })} style={{ ...INP, resize: "vertical" }} /></Field>
+      <Field label="Advice / follow-up"><textarea rows={2} value={rx.notes ?? ""} onChange={(e) => setRx({ ...rx, notes: e.target.value })} placeholder="Advice, follow-up, and aftercare" style={{ ...INP, resize: "vertical" }} /></Field>
+      <Field label="Signature names"><div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 8 }}>
+        {[0, 1, 2].map((i) => <input key={i} value={rx.signatures?.[i] ?? ""} onChange={(e) => { const signatures = [...(rx.signatures ?? [])]; signatures[i] = e.target.value; setRx({ ...rx, signatures }); }} placeholder={`Signature ${i + 1}`} style={INP} />)}
+      </div></Field>
       <div style={{ display: "flex", gap: 8, marginTop: 16, flexWrap: "wrap" }}>
         <button type="button" disabled={items.length === 0} onClick={() => onSave({ ...rx, items })} style={{ ...BTN, opacity: items.length ? 1 : 0.5 }}><Check size={14} /> Save prescription</button>
         <button type="button" disabled={items.length === 0} onClick={saveAsTemplate} style={BTN_GHOST}>Save as template</button>

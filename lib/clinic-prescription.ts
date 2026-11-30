@@ -26,10 +26,18 @@ export interface Prescription {
   diagnosis?: string;
   /** The treatment this follows (a service name, snapshotted). */
   treatment?: string;
+  /** Patient details copied into the prescription so the printed form stays historically accurate. */
+  patientAge?: string;
+  patientSex?: string;
+  patientContact?: string;
+  /** Clinical findings written on the prescription, separate from the diagnosis label. */
+  clinicalFindings?: string;
   /** The visit it was written after. */
   appointmentId?: string;
   items: PrescriptionItem[];
   notes?: string;
+  /** Names shown in the signature boxes on a pre-printed prescription pad. */
+  signatures?: string[];
   createdAt: string;
 }
 
@@ -38,6 +46,7 @@ export function prescriptionText(rx: Prescription, patientName: string, clinicNa
   const lines = [`*${clinicName}* — Prescription for ${patientName} (${rx.date})`];
   if (rx.treatment) lines.push(`After: ${rx.treatment}`);
   if (rx.diagnosis) lines.push(`Diagnosis: ${rx.diagnosis}`);
+  if (rx.clinicalFindings) lines.push(`Clinical findings: ${rx.clinicalFindings}`);
   for (const time of [...new Set(rx.items.map((i) => i.time))]) {
     lines.push("", `*${time}*`);
     for (const i of rx.items.filter((x) => x.time === time)) {
@@ -46,6 +55,7 @@ export function prescriptionText(rx: Prescription, patientName: string, clinicNa
     }
   }
   if (rx.notes) lines.push("", rx.notes);
+  if (rx.signatures?.length) lines.push("", `Signatures: ${rx.signatures.filter(Boolean).join(", ")}`);
   if (rx.practitionerName) lines.push("", `— ${rx.practitionerName}`);
   return lines.join("\n");
 }

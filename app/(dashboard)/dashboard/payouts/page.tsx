@@ -46,7 +46,7 @@ const inp: React.CSSProperties = { padding: "9px 12px", borderRadius: 8, border:
 const label: React.CSSProperties = { fontSize: 11, fontWeight: 700, color: "#9898b0", textTransform: "uppercase", letterSpacing: "0.06em" };
 
 // ── Process Payout Modal ────────────────────────────────────────────────────
-function ProcessPayoutModal({ staff, appointments, services, payouts, onClose, onSave }: {
+function ProcessPayoutModal({ staff, appointments, services, payouts, staffMembers, onClose, onSave }: {
   staff: Staff; appointments: Appointment[]; services: Service[]; payouts: Payout[]; staffMembers: Staff[]; onClose: () => void;
   onSave: (p: Omit<Payout, "id" | "createdAt">) => void;
 }) {

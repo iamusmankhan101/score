@@ -105,6 +105,8 @@ const rxStyles = StyleSheet.create({
   signBox: { width: 200, borderTopWidth: 1, borderTopColor: "#111111", paddingTop: 5, alignItems: "center" },
   signName: { fontFamily: "Helvetica-Bold", fontSize: 10.5 },
   signLabel: { fontSize: 8, color: "#6b7a72" },
+  signatureNames: { marginTop: 34, flexDirection: "row", justifyContent: "space-between" },
+  signatureName: { width: "30%", borderTopWidth: 1, borderTopColor: "#111111", paddingTop: 5, alignItems: "center" },
 });
 
 // Clinics with their own pre-designed pad (the PNG is the whole page; we only write the patient's details onto it).
@@ -120,7 +122,10 @@ function drawPadPrescriptionPdf(patientName: string, rx: Prescription): Promise<
         <Image src={path.join(process.cwd(), "public", "templates", "mehak-rx-pad.png")} style={{ position: "absolute", left: 0, top: 0, width: 595, height: 841 }} />
         <Text style={at(148, 233, 255, 30, 11)}>{patientName}</Text>
         <Text style={at(446, 233, 125, 30, 11)}>{rx.date}</Text>
-        <Text style={at(40, 321, 520, 40, 10)}>{[rx.diagnosis, rx.treatment ? `(after ${rx.treatment})` : ""].filter(Boolean).join(" ")}</Text>
+        <Text style={at(42, 270, 100, 24, 10)}>{rx.patientAge ?? ""}</Text>
+        <Text style={at(195, 270, 170, 24, 10)}>{rx.patientSex ?? ""}</Text>
+        <Text style={at(445, 270, 130, 24, 10)}>{rx.patientContact ?? ""}</Text>
+        <Text style={at(40, 321, 520, 40, 10)}>{[rx.diagnosis, rx.clinicalFindings, rx.treatment ? `(after ${rx.treatment})` : ""].filter(Boolean).join(" — ")}</Text>
         <View style={at(46, 420, 330, 135)}>
           {rx.items.map((i, idx) => (
             <View key={idx} style={{ marginBottom: 4 }} wrap={false}>
@@ -130,6 +135,12 @@ function drawPadPrescriptionPdf(patientName: string, rx: Prescription): Promise<
           ))}
         </View>
         <Text style={at(245, 570, 320, 50, 9)}>{rx.notes ?? ""}</Text>
+        <View style={{ position: "absolute", left: 28, top: 640, width: 539, flexDirection: "row", gap: 10 }}>
+          {[0, 1, 2].map((i) => <View key={i} style={{ flex: 1, height: 55, borderWidth: 1, borderColor: "#1f8b4c", borderRadius: 5, alignItems: "center", justifyContent: "flex-end", paddingBottom: 5 }}>
+            <Text style={{ fontFamily: "Helvetica-Bold", fontSize: 8, textAlign: "center" }}>{rx.signatures?.[i] ?? ""}</Text>
+            <Text style={{ fontSize: 7, color: "#333333", marginTop: 3 }}>Signature</Text>
+          </View>)}
+        </View>
       </Page>
     </Document>,
   );
@@ -154,7 +165,11 @@ function drawPrescriptionPdf(clinic: ClinicPdfHeader, patientName: string, rx: P
         </View>
         <View style={rxStyles.panel}>
           {col("Patient", patientName)}
+          {col("Age", rx.patientAge)}
+          {col("Sex", rx.patientSex)}
+          {col("Contact", rx.patientContact)}
           {col("Diagnosis", rx.diagnosis)}
+          {col("Clinical findings", rx.clinicalFindings)}
           {col("Treatment", rx.treatment)}
           {col("Prescribed by", rx.practitionerName)}
         </View>
@@ -188,6 +203,8 @@ function drawPrescriptionPdf(clinic: ClinicPdfHeader, patientName: string, rx: P
             <Text>{rx.notes}</Text>
           </View>
         ) : null}
+
+        {rx.signatures?.some(Boolean) ? <View style={rxStyles.signatureNames} wrap={false}>{rx.signatures.filter(Boolean).map((name, i) => <View key={`${name}-${i}`} style={rxStyles.signatureName}><Text style={rxStyles.signName}>{name}</Text><Text style={rxStyles.signLabel}>Signature</Text></View>)}</View> : null}
 
         <View style={rxStyles.signRow} wrap={false}>
           <View style={rxStyles.signBox}>
