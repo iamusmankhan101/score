@@ -8,6 +8,7 @@ import { REBOOK_DEFAULT_TEMPLATE } from "./rebook";
 import { BRIDAL_DAY_BEFORE_TEMPLATE, BRIDAL_SKINCARE_TEMPLATE } from "./bridal";
 import { BALANCE_REMINDER_TEMPLATE, OLD_BALANCE_REMINDER_TEMPLATE } from "./balance-reminder";
 import type { SeasonalOffer } from "./seasonal";
+import { DEFAULT_STAFF_RULES, resolveStaffRules, type StaffRules } from "./staff-rules";
 
 const STORAGE_KEY = "werzio_settings";
 const SAVED_AT_KEY = "werzio_settings_saved_at";
@@ -36,6 +37,8 @@ const defaults = {
   },
   // Seasonal offers (lib/seasonal.ts), sent by the daily scan between their dates.
   seasonalOffers: [] as SeasonalOffer[],
+  // Fine reasons and after-hours pay (lib/staff-rules.ts), used by Payouts.
+  staffRules: structuredClone(DEFAULT_STAFF_RULES) as StaffRules,
   locations: {
     activeLocationId: "main",
     items: [
@@ -298,6 +301,7 @@ function load() {
       clinic:   { ...dynamicDefaults.clinic,   ...saved.clinic   },
       printer:  { ...dynamicDefaults.printer,  ...saved.printer  },
       seasonalOffers: Array.isArray(saved.seasonalOffers) ? saved.seasonalOffers as SeasonalOffer[] : [],
+      staffRules: resolveStaffRules(saved.staffRules),
       payments: {
         ...dynamicDefaults.payments,
         ...saved.payments,

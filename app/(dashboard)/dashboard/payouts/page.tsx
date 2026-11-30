@@ -2,7 +2,10 @@
 
 import { useState, useEffect, useMemo } from "react";
 import { getStoredStaff, getStoredAppointments, getStoredServices } from "@/lib/storage";
-import { getPayouts, savePayouts, lastPayoutEnd, revenueInPeriod, daysPaidFor, type Payout, type PayoutStatus } from "@/lib/payouts";
+import { getPayouts, savePayouts, lastPayoutEnd, revenueInPeriod, daysPaidFor, afterHoursWork, afterHoursPay, type Payout, type PayoutStatus } from "@/lib/payouts";
+import { finesInPeriod, resolveStaffRules } from "@/lib/staff-rules";
+import { AddFineModal, StaffRulesModal } from "@/components/staff-fines";
+import { timezoneFromSettings } from "@/lib/appointment-time";
 import { getAttendanceSummary, standardHoursFor, leaveAllowanceFor, type AttendanceSummary } from "@/lib/attendance";
 import type { Staff, Appointment, Service, StaffPayType } from "@/lib/types";
 import { upsellInPeriod, upsellIncentive } from "@/lib/upsell";
@@ -143,8 +146,19 @@ function ProcessPayoutModal({ staff, appointments, services, payouts, onClose, o
     : form.payType === "daily" ? dailyAmount
     : proratedSalary) + fuelAllowance;
   const baseAmount = payBeforeUpsell + upsellAmount;
+  // Fines dated in the period come off; client work after duty hours is paid on top (lib/staff-rules.ts).
+  const fines = finesInPeriod(staff.fines, form.periodStart, form.periodEnd);
+  const finesTotal = fines.reduce((s, f) => s + f.amount, 0);
+  const rules = resolveStaffRules(settingsStore.staffRules);
+  const lateWork = useMemo(
+    () => rules.afterHours.enabled
+      ? afterHoursWork(staffRef, appointments, services, invoices, form.periodStart, form.periodEnd, rules.afterHours.after, timezoneFromSettings(settingsStore as unknown as Record<string, unknown>))
+      : { count: 0, value: 0 },
+    [rules.afterHours.enabled, rules.afterHours.after, staffRef, appointments, services, invoices, form.periodStart, form.periodEnd],
+  );
+  const lateWorkPay = afterHoursPay(lateWork, rules.afterHours);
   const adjustment = Number(form.adjustment) || 0;
-  const total = baseAmount + adjustment;
+  const total = baseAmount + lateWorkPay - finesTotal + adjustment;
 
   const canSubmit = Boolean(form.periodStart && form.periodEnd && form.periodEnd >= form.periodStart && total > 0);
 
@@ -165,6 +179,8 @@ function ProcessPayoutModal({ staff, appointments, services, payouts, onClose, o
       upsellRate: upsellAmount > 0 ? upsellRate : undefined,
       upsellAmount: upsellAmount > 0 ? upsellAmount : undefined,
       baseAmount,
+      ...(fines.length ? { fines: fines.map(({ date, amount, reason, note }) => ({ date, amount, reason, ...(note ? { note } : {}) })), finesTotal } : {}),
+      ...(lateWorkPay > 0 ? { afterHoursCount: lateWork.count, afterHoursPay: lateWorkPay } : {}),
       weeklyOffAttendanceAdjustments: salaryBreakdown.weeklyOffAdjustments || undefined,
       weeklyOffWorkedDates: salaryBreakdown.weeklyOffAdjustments ? form.weeklyOffWorkedDates : undefined,
       adjustment,
@@ -401,6 +417,25 @@ function ProcessPayoutModal({ staff, appointments, services, payouts, onClose, o
             </div>
           )}
 
+          {lateWorkPay > 0 && (
+            <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, color: "#059669", padding: "0 2px" }}>
+              <span>After-hours work ({lateWork.count} service{lateWork.count === 1 ? "" : "s"} after {rules.afterHours.after})</span>
+              <span style={{ fontWeight: 700 }}>+ {fmt(lateWorkPay)}</span>
+            </div>
+          )}
+          {fines.length > 0 && (
+            <div style={{ padding: "10px 12px", borderRadius: 10, background: "#fef2f2", border: "1px solid #fecaca", display: "flex", flexDirection: "column", gap: 4 }}>
+              {fines.map((f, i) => (
+                <div key={i} style={{ display: "flex", justifyContent: "space-between", fontSize: 12, color: "#991b1b" }}>
+                  <span>{f.date} · {f.reason}{f.note ? ` — ${f.note}` : ""}</span><span>− {fmt(f.amount)}</span>
+                </div>
+              ))}
+              <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, fontWeight: 800, color: "#991b1b", borderTop: "1px solid #fecaca", paddingTop: 4 }}>
+                <span>Fines</span><span>− {fmt(finesTotal)}</span>
+              </div>
+            </div>
+          )}
+
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
             <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
               <label style={label}>Adjustment (+/-)</label>
@@ -511,6 +546,8 @@ export default function PayoutsPage() {
   const [invoices, setInvoices] = useState<SalonInvoice[]>([]);
   const [payouts, setPayouts] = useState<Payout[]>([]);
   const [processingFor, setProcessingFor] = useState<Staff | null>(null);
+  const [finingFor, setFiningFor] = useState<{ staff: Staff; since: string } | null>(null);
+  const [rulesOpen, setRulesOpen] = useState(false);
   const [markPaidTarget, setMarkPaidTarget] = useState<Payout | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Payout | null>(null);
   const [viewingSlipFor, setViewingSlipFor] = useState<Payout | null>(null);
@@ -609,6 +646,14 @@ export default function PayoutsPage() {
           onSave={handleAddPayout}
         />
       )}
+      {finingFor && (
+        <AddFineModal staff={finingFor.staff} since={finingFor.since} onClose={() => setFiningFor(null)}
+          onSaved={(updated) => {
+            setStaffList((list) => list.map((s) => s.id === updated.id ? updated : s));
+            setFiningFor((f) => f && { ...f, staff: updated });
+          }} />
+      )}
+      {rulesOpen && <StaffRulesModal onClose={() => setRulesOpen(false)} />}
       {markPaidTarget && (
         <MarkPaidModal payout={markPaidTarget} onClose={() => setMarkPaidTarget(null)} onConfirm={handleMarkPaid} />
       )}
@@ -636,12 +681,18 @@ export default function PayoutsPage() {
             <AlertCircle size={11} /> Not synced to server — saved on this device only
           </span>
         )}</>}
-        right={syncFailed && (
+        right={<div style={{ display: "flex", gap: 8 }}>
+          <button type="button" onClick={() => setRulesOpen(true)}
+            style={{ display: "flex", alignItems: "center", gap: 6, padding: "8px 14px", borderRadius: 10, border: "1.5px solid #e8e8f0", background: "#fff", color: "#4a4a6a", fontSize: 12, fontWeight: 750, cursor: "pointer" }}>
+            Fines &amp; extra pay
+          </button>
+          {syncFailed && (
           <button type="button" onClick={retrySync} disabled={retryingSync}
             style={{ display: "flex", alignItems: "center", gap: 6, padding: "8px 14px", borderRadius: 10, border: "1.5px solid #dc2626", background: "#fff", color: "#dc2626", fontSize: 12, fontWeight: 750, cursor: retryingSync ? "default" : "pointer", opacity: retryingSync ? 0.6 : 1 }}>
             <RefreshCw size={14} /> {retryingSync ? "Retrying…" : "Retry Sync"}
           </button>
-        )}
+          )}
+        </div>}
       />
 
       {/* Stats */}
@@ -685,10 +736,11 @@ export default function PayoutsPage() {
               upsellInPeriod(s, invoices, appointments, services, periodStart, todayStr()).value,
               s.upsellCommissionRate,
             );
+            const estFines = finesInPeriod(s.fines, periodStart, todayStr()).reduce((sum, f) => sum + f.amount, 0);
             const estimated = (payType === "commission" ? Math.round(revenue * (s.commissionRate ?? 0) / 100)
               : payType === "both" ? Math.round(revenue * (s.commissionRate ?? 0) / 100) + estSalary
               : payType === "daily" ? estDaily
-              : estSalary) + estFuel + estUpsell;
+              : estSalary) + estFuel + estUpsell - estFines;
             return (
               <div key={s.id} style={{ background: "#fff", padding: "20px", display: "flex", flexDirection: "column", gap: 14, border: "1px solid #ebebf0", borderRadius: 16 }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
@@ -717,11 +769,19 @@ export default function PayoutsPage() {
                     {estUpsell > 0 && (
                       <div style={{ fontSize: 10, color: "#b45309", fontWeight: 700, marginTop: 2 }}>incl. {fmt(estUpsell)} upsell</div>
                     )}
+                    {estFines > 0 && (
+                      <div style={{ fontSize: 10, color: "#dc2626", fontWeight: 700, marginTop: 2 }}>after {fmt(estFines)} fines</div>
+                    )}
                   </div>
                 </div>
-                <button onClick={() => setProcessingFor(s)} style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 6, padding: "9px 0", borderRadius: 10, border: "none", background: "var(--accent-gradient)", color: "#fff", fontSize: 12, fontWeight: 750, cursor: "pointer" }}>
-                  <Banknote size={13} /> Process Payout
-                </button>
+                <div style={{ display: "flex", gap: 8 }}>
+                  <button onClick={() => setFiningFor({ staff: s, since: periodStart })} style={{ padding: "9px 14px", borderRadius: 10, border: "1.5px solid #fecaca", background: "#fff", color: "#dc2626", fontSize: 12, fontWeight: 750, cursor: "pointer" }}>
+                    Fine
+                  </button>
+                  <button onClick={() => setProcessingFor(s)} style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", gap: 6, padding: "9px 0", borderRadius: 10, border: "none", background: "var(--accent-gradient)", color: "#fff", fontSize: 12, fontWeight: 750, cursor: "pointer" }}>
+                    <Banknote size={13} /> Process Payout
+                  </button>
+                </div>
               </div>
             );
           })}

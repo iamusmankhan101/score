@@ -57,6 +57,8 @@ export interface Staff {
   /** Pay per day worked (PKR). Used when payType is "daily"; days come from Attendance. */
   dailyRate?: number;
   /** Fixed monthly transport allowance (PKR), paid in full regardless of attendance. Added on top of the prorated basic salary in Payouts. */
+  /** Fines (lib/staff-rules.ts), deducted from the payout whose period covers their date. */
+  fines?: import("./staff-rules").StaffFine[];
   fuelAllowance?: number;
   /**
    * Extra commission %, paid only on services sold beyond what the client

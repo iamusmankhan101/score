@@ -4,6 +4,7 @@ import { persistEntity } from "./turso-sync";
 import type { Appointment, Service, StaffPayType } from "./types";
 import type { SalonInvoice } from "./salon-invoices";
 import type { StaffRef } from "./upsell";
+import type { StaffRules } from "./staff-rules";
 
 export type PayoutStatus = "pending" | "paid";
 
@@ -41,10 +42,16 @@ export interface Payout {
   upsellRate?: number;
   /** upsellValue × upsellRate, already included in baseAmount. */
   upsellAmount?: number;
+  /** Fines dated in the period (lib/staff-rules.ts), copied for the slip; finesTotal is taken off. */
+  fines?: { date: string; amount: number; reason: string; note?: string }[];
+  finesTotal?: number;
+  /** Client services finished after duty hours, and the extra pay for them (added on). */
+  afterHoursCount?: number;
+  afterHoursPay?: number;
   /** Manual bonus (positive) or deduction (negative). */
   adjustment: number;
   adjustmentNote?: string;
-  /** baseAmount + adjustment. */
+  /** baseAmount + afterHoursPay − finesTotal + adjustment. */
   totalAmount: number;
   status: PayoutStatus;
   paymentMethod?: string;
@@ -190,4 +197,54 @@ export function revenueInPeriod(
     .reduce((sum, inv) => sum + (inv.balanceInvoiceOf ? 0 : inv.total || 0) / (inv.staffIds?.length || 1), 0);
 
   return fromAppointments + fromWalkIns;
+}
+
+// ── After-hours pay (lib/staff-rules.ts) ─────────────────────────────────────
+
+/** "HH:MM" of an ISO time in the salon's time zone. */
+function localTime(iso: string | undefined, timeZone: string): string | null {
+  const ms = iso ? Date.parse(iso) : NaN;
+  if (!Number.isFinite(ms)) return null;
+  return new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(ms);
+}
+
+export interface AfterHoursWork { count: number; value: number }
+
+/**
+ * Services this stylist finished after `after` within [start, end]: completed
+ * bookings (by the time they were actually marked done, else their booked end
+ * time) and walk-in sales rung up after it. Same split rules as commission.
+ */
+export function afterHoursWork(
+  staff: StaffRef, appointments: Appointment[], services: Service[], invoices: SalonInvoice[],
+  start: string, end: string, after: string, timeZone = "Asia/Karachi",
+): AfterHoursWork {
+  let count = 0, value = 0;
+  for (const a of appointments) {
+    if (a.status !== "completed" || a.date < start || a.date > end) continue;
+    // When it was actually marked done — unless that was on a later day (closed out
+    // the next morning), when the booked end time is the better guess.
+    const finishedTime = a.completedAt && localDate(a.completedAt, timeZone) === a.date ? localTime(a.completedAt, timeZone) : a.endTime;
+    if (!finishedTime || finishedTime <= after) continue;
+    const share = staffRevenueFromAppointment(a, staff.id, services);
+    if (share <= 0) continue;
+    count++; value += share;
+  }
+  for (const inv of invoices) {
+    if (inv.appointmentId || inv.balanceInvoiceOf || inv.date < start || inv.date > end || !invoiceBelongsTo(inv, staff)) continue;
+    const t = localTime(inv.createdAt, timeZone);
+    if (!t || t <= after || localDate(inv.createdAt, timeZone) !== inv.date) continue;
+    count++; value += (inv.total || 0) / (inv.staffIds?.length || 1);
+  }
+  return { count, value: Math.round(value) };
+}
+
+function localDate(iso: string, timeZone: string): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(Date.parse(iso));
+}
+
+/** Extra pay for after-hours work under the salon's rule. */
+export function afterHoursPay(work: AfterHoursWork, rule: StaffRules["afterHours"]): number {
+  if (!rule.enabled || work.count === 0) return 0;
+  return Math.round(rule.mode === "percent" ? work.value * (rule.value || 0) / 100 : work.count * (rule.value || 0));
 }

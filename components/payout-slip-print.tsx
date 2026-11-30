@@ -189,6 +189,18 @@ export default function PayoutSlipPrint({
                   <div style={{ display: "flex", justifyContent: "space-between", padding: "6px 0", fontSize: 13, color: "#555", borderBottom: "1px solid #e8e8e8" }}>
                     <span style={{ fontWeight: 600 }}>Base Pay</span><span style={{ fontWeight: 700, color: "#111" }}>{fmt(payout.baseAmount)}</span>
                   </div>
+                  {(payout.afterHoursPay ?? 0) > 0 && (
+                    <div style={{ display: "flex", justifyContent: "space-between", padding: "6px 0", fontSize: 13, color: "#555", borderBottom: "1px solid #e8e8e8" }}>
+                      <span>After-hours work ({payout.afterHoursCount} service{payout.afterHoursCount === 1 ? "" : "s"})</span>
+                      <span>+{fmt(payout.afterHoursPay!)}</span>
+                    </div>
+                  )}
+                  {(payout.fines ?? []).map((f, i) => (
+                    <div key={i} style={{ display: "flex", justifyContent: "space-between", padding: "6px 0", fontSize: 13, color: "#555", borderBottom: "1px solid #e8e8e8" }}>
+                      <span>Fine · {f.date} · {f.reason}</span>
+                      <span>−{fmt(f.amount)}</span>
+                    </div>
+                  ))}
                   {payout.adjustment !== 0 && (
                     <div style={{ display: "flex", justifyContent: "space-between", padding: "6px 0", fontSize: 13, color: "#555", borderBottom: "1px solid #e8e8e8" }}>
                       <span>{payout.adjustmentNote || "Adjustment"}</span>

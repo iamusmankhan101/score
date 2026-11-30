@@ -235,6 +235,8 @@ function StaffFormModal({ onClose, onSave, staff, servicesList, staffList }: { o
       shiftEnd: form.shiftStart && form.shiftEnd ? form.shiftEnd : undefined,
       upsellCommissionRate: form.upsellCommissionRate !== "" && Number(form.upsellCommissionRate) > 0 ? Number(form.upsellCommissionRate) : undefined,
       weeklyOffDays: offDays ?? undefined,
+      // Not on this form — kept as they are (Payouts → Fine).
+      fines: staff?.fines,
     };
 
     onSave(savedStaff, selectedServiceIds);
