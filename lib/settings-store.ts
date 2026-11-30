@@ -6,6 +6,7 @@ import { saveSettingsToDB } from "./turso-sync";
 import { cacheGet, cacheSet } from "./sync-records";
 import { REBOOK_DEFAULT_TEMPLATE } from "./rebook";
 import { BRIDAL_DAY_BEFORE_TEMPLATE, BRIDAL_SKINCARE_TEMPLATE } from "./bridal";
+import { BALANCE_REMINDER_TEMPLATE } from "./balance-reminder";
 import type { SeasonalOffer } from "./seasonal";
 
 const STORAGE_KEY = "werzio_settings";
@@ -166,6 +167,7 @@ const defaults = {
     rebook: REBOOK_DEFAULT_TEMPLATE,
     bridalSkincare: BRIDAL_SKINCARE_TEMPLATE,
     bridalDayBefore: BRIDAL_DAY_BEFORE_TEMPLATE,
+    balanceReminder: BALANCE_REMINDER_TEMPLATE,
     posThankYou: "Thank you so much for visiting {{salon_name}} today, {{name}}! We hope you loved your experience — see you again soon 💜",
   },
   birthday: {

@@ -71,6 +71,7 @@ const TPL_CONFIG: TplCfg[] = [
   { key: "winbackNeverVisited", noDiscountKey: "winbackNeverVisitedNoDiscount", label: "Win-back (Never Visited)", description: "Sent to clients on file who have never visited, when that option is on in Win-back Messages", vars: ["name","salon_name","discount"], noDiscountVars: ["name","salon_name"], color: "#0d9488", icon: UserMinus },
   { key: "bridalSkincare",  label: "Bridal Skincare Reminder", description: "Sent 30, 15 and 7 days before a booking with bridal details", vars: ["name","days","date","salon_name"], color: "#db2777", icon: Heart },
   { key: "bridalDayBefore", label: "Bridal Day-Before",        description: "Sent the day before a bridal booking, with the venue and reporting time from its bridal details", vars: ["name","venue","reporting_time","outfit","jewelry","date","salon_name"], color: "#db2777", icon: Heart },
+  { key: "balanceReminder", label: "Remaining Payment (multi-day)", description: "Sent the morning a booking that runs over several days starts, when money is still owed on it", vars: ["name","days","total","paid","remaining","date","salon_name"], color: "#d97706", icon: Bell },
   { key: "rebook",       label: "Rebooking Reminder",      description: "Sent when a client is due back for a service — set the days on each service (Services page)", vars: ["name","service","weeks","days","last_visit","salon_name"], color: "#7C3AED", icon: Bell },
   { key: "posThankYou",  label: "POS Thank You",           description: "Included in the invoice message caption after a POS sale", vars: ["name","salon_name"],                          color: "#c026d3", icon: Heart },
 ];
@@ -724,7 +725,7 @@ function MessagesPageContent() {
 
   const ws = settingsStore.wasender as {
     enabled?: boolean; provider?: "wasender" | "botsailor" | "zaptick" | "chakra" | "ycloud"; apiKey: string; botSailorApiToken?: string; botSailorPhoneNumberId?: string; zaptickApiKey?: string; chakraAccessToken?: string; chakraPluginId?: string; chakraWhatsappPhoneNumberId?: string; ownerPhone: string;
-    autoReminder: boolean; autoConfirmation: boolean; autoFollowup: boolean; autoRebook?: boolean; autoBridal?: boolean;
+    autoReminder: boolean; autoConfirmation: boolean; autoFollowup: boolean; autoRebook?: boolean; autoBridal?: boolean; autoBalanceReminder?: boolean;
     autoCancellation: boolean; autoLowStock: boolean;
   };
   // Keys are admin-managed and stay on the server; it reports `connected`.
@@ -803,6 +804,7 @@ function MessagesPageContent() {
           <AutoCard icon={ThumbsUp}     label="Follow-up Message"     enabled={ws.autoFollowup}     color="#0284c7" />
           <AutoCard icon={Bell}         label="Rebooking Reminder"    enabled={ws.autoRebook !== false} color="#7C3AED" />
           <AutoCard icon={Heart}        label="Bridal Prep"           enabled={ws.autoBridal !== false} color="#db2777" />
+          <AutoCard icon={Bell}         label="Remaining Payment"     enabled={ws.autoBalanceReminder !== false} color="#d97706" />
           <AutoCard icon={CalendarX}    label="Cancellation Win-back"    enabled={ws.autoCancellation} color="#dc2626" />
           <AutoCard icon={Package}      label="Low Stock Alert"          enabled={ws.autoLowStock}     color="#ea580c" />
           <AutoCard icon={Cake}         label="Birthday Reminder"     enabled={bdEnabled}           color="#db2777" />

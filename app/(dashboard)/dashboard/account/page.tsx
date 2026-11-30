@@ -870,6 +870,8 @@ interface WhatsAppSettings {
   autoRebook?: boolean;
   /** Bridal prep WhatsApps (lib/bridal.ts). Absent = on. */
   autoBridal?: boolean;
+  /** Remaining-payment reminder on day 1 of a multi-day booking (lib/balance-reminder.ts). Absent = on. */
+  autoBalanceReminder?: boolean;
   followupDelayMinutes: number;
   autoCancellation: boolean;
   cancellationDelayMinutes: number;
@@ -1195,6 +1197,7 @@ function WhatsAppSection() {
     "autoFollowup",
     "autoRebook",
     "autoBridal",
+    "autoBalanceReminder",
     "autoCancellation",
     "autoLowStock",
     "autoGroupBooking",
@@ -1742,6 +1745,13 @@ function WhatsAppSection() {
           enabled={isEnabled && form.autoBridal !== false}
           disabled={!isEnabled}
           onToggle={() => set("autoBridal", form.autoBridal === false)}
+        />
+        <AutoRow
+          label="Remaining Payment Reminder"
+          hint="For bookings that run over several days: on the morning the first day starts, the client is told the total, what's paid and what's left, and asked to clear it that day"
+          enabled={isEnabled && form.autoBalanceReminder !== false}
+          disabled={!isEnabled}
+          onToggle={() => set("autoBalanceReminder", form.autoBalanceReminder === false)}
         />
         <AutoRow
           label="Cancellation Win-back"

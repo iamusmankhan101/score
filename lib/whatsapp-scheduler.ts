@@ -1,4 +1,5 @@
 import { getCurrentUser } from "./auth";
+import { bookingDays, notFirstDay, notLastDay, withSchedule } from "./booking-days";
 import { settingsStore } from "./settings-store";
 import { getStoredAppointments, getStoredClients, getStoredInventory } from "./storage";
 import { locationUserKey } from "./locations";
@@ -524,6 +525,9 @@ export async function enqueueWhatsAppConfirmation(apptId: string): Promise<void>
   // time (see the confirmation drain loop below); that's normal processing
   // drift for a real booking, not a backdated one.
   if (appointmentStartHasPassed(appt.date, appt.startTime, timezoneFromSettings(settingsStore as unknown as Record<string, unknown>))) return;
+  // A multi-day booking gets one confirmation, sent with day 1 and listing every day.
+  const all = getStoredAppointments();
+  if (notFirstDay(appt, all)) return;
   // Snapshot phone/name/service/date/time now so the message can still send with
   // the right details even if the appointment record is deleted before this fires.
   const clients = getStoredClients();
@@ -534,7 +538,7 @@ export async function enqueueWhatsAppConfirmation(apptId: string): Promise<void>
   const response = await fetch("/api/whatsapp/queue-confirmation", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ appointment: appt, phone }),
+    body: JSON.stringify({ appointment: { ...appt, days: bookingDays(appt, all) }, phone }),
   });
   if (!response.ok) throw new Error(`Queue confirmation failed: HTTP ${response.status}`);
 }
@@ -564,7 +568,7 @@ export async function resendWhatsAppConfirmation(apptId: string): Promise<Resend
     const response = await fetch("/api/whatsapp/queue-confirmation", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ appointment: appt, phone, force: true }),
+      body: JSON.stringify({ appointment: { ...appt, days: bookingDays(appt, getStoredAppointments()) }, phone, force: true }),
     });
     const data = await response.json().catch(() => ({})) as { ok?: boolean; queued?: boolean; reason?: string };
     if (!response.ok || !data.ok) return "failed";
@@ -593,9 +597,9 @@ const RESEND_ERRORS: Record<string, string> = {
  * appointment (every day of a multi-day booking) and returns a ready-to-show message.
  */
 export async function resendConfirmationWithNote(appt: { id: string; bookingGroupId?: string }): Promise<{ tone: "sent" | "info" | "error"; note: string }> {
-  const ids = appt.bookingGroupId
-    ? getStoredAppointments().filter((a) => a.bookingGroupId === appt.bookingGroupId).map((a) => a.id)
-    : [appt.id];
+  // One confirmation for a whole multi-day booking: day 1's, which lists every day.
+  const full = getStoredAppointments().find((a) => a.id === appt.id);
+  const ids = [full ? bookingDays(full, getStoredAppointments())[0].id : appt.id];
   const results = await Promise.all(ids.map((id) => resendWhatsAppConfirmation(id)));
   const queued = results.filter((r) => r === "queued").length;
   const already = results.filter((r) => r === "already-sent").length;
@@ -625,6 +629,8 @@ export function enqueueWhatsAppFollowup(apptId: string) {
   // (this is what caused follow-ups to fail as "Unknown client" with no phone).
   const appt = getStoredAppointments().find(a => a.id === apptId);
   if (!appt) return;
+  // A multi-day booking gets one thank-you, after its last day.
+  if (notLastDay(appt, getStoredAppointments())) return;
   const clients = getStoredClients();
   const client = clients.find(c => c.id === appt.clientId);
   const phone = client?.phone ? normalizePhone(client.phone) : "";
@@ -665,6 +671,11 @@ export function enqueueWhatsAppCancellation(apptId: string) {
   // Snapshot phone + name now so the message can fire even if the appointment record is deleted
   const appt = getStoredAppointments().find(a => a.id === apptId);
   if (!appt) return;
+  // A multi-day booking: one message, once the whole booking is off — not for
+  // each day dropped while other days still go ahead. (This day's own new status
+  // may not be saved yet, so it's left out of the check.)
+  if (appt.bookingGroupId && getStoredAppointments().some(a => a.bookingGroupId === appt.bookingGroupId && a.id !== apptId
+    && a.status !== "cancelled" && a.status !== "no-show")) return;
   const clients = getStoredClients();
   const client = clients.find(c => c.id === appt.clientId);
   const phone = client?.phone ? normalizePhone(client.phone) : "";
@@ -1223,6 +1234,8 @@ async function runSchedulerInternal(): Promise<void> {
     for (const appt of appointments) {
       if (appt.status === "cancelled" || appt.status === "no-show" || appt.status === "completed") continue;
       if (ws.autoConfirmation && pendingConfirmIds.has(appt.id)) continue;
+      // A multi-day booking gets one reminder, before day 1, listing every day.
+      if (notFirstDay(appt, appointments)) continue;
       const apptTimeMs = appointmentStartMs(appt.date, appt.startTime, timezoneFromSettings(settingsStore as unknown as Record<string, unknown>));
       // Scoped to this one appointment, not the client overall — sentKey is keyed by
       // appt.id, so a client with two distinct upcoming appointments both due for a
@@ -1238,7 +1251,7 @@ async function runSchedulerInternal(): Promise<void> {
         // Wait out this reminder's own 5-10 min jitter (from when it first became
         // due) before sending — see getReminderSendAt.
         if (Date.now() < getReminderSendAt(appt.id)) continue;
-        const text = fillTemplate(waTpl.reminder, buildVars(appt, salonName));
+        const text = withSchedule(fillTemplate(waTpl.reminder, buildVars(appt, salonName)), bookingDays(appt, appointments));
         const queued = await queueDbWhatsAppMessage({
           kind: "reminder",
           phone,

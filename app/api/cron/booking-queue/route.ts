@@ -191,7 +191,7 @@ async function ensureTables() {
   tablesReady = true;
 }
 
-type QueueKind = "confirmation" | "groupalert" | "followup" | "cancellation" | "reminder" | "birthday" | "winback" | "lowstock" | "manual" | "aftercare" | "rebook" | "bridal" | "seasonal";
+type QueueKind = "confirmation" | "groupalert" | "followup" | "cancellation" | "reminder" | "birthday" | "winback" | "lowstock" | "manual" | "aftercare" | "rebook" | "bridal" | "seasonal" | "balance";
 type LogKind = QueueKind | "invoice";
 
 interface QueueRow {
@@ -334,7 +334,7 @@ function messageTypeForKind(kind: QueueKind): "reminder" | "confirmation" | "fol
   if (kind === "lowstock") return "manual";
   if (kind === "aftercare") return "manual";
   if (kind === "rebook") return "followup";
-  if (kind === "bridal" || kind === "seasonal") return "manual";
+  if (kind === "bridal" || kind === "seasonal" || kind === "balance") return "manual";
   return kind;
 }
 
@@ -348,7 +348,7 @@ function intentForKind(kind: QueueKind): WhatsAppMessageIntent {
 // that back defeats the point). Everything else in this set has no time
 // pressure, so it waits for the salon to actually be open rather than landing
 // in a client's chat, or the owner's low-stock alert, while the salon is closed.
-const SALON_HOURS_GATED_KINDS = new Set<QueueKind>(["reminder", "followup", "cancellation", "birthday", "winback", "lowstock", "aftercare", "rebook", "bridal", "seasonal"]);
+const SALON_HOURS_GATED_KINDS = new Set<QueueKind>(["reminder", "followup", "cancellation", "birthday", "winback", "lowstock", "aftercare", "rebook", "bridal", "seasonal", "balance"]);
 
 function autoSettingEnabled(settings: Record<string, unknown> | null, kind: QueueKind): boolean {
   const wasender = settings?.wasender as {
@@ -360,6 +360,7 @@ function autoSettingEnabled(settings: Record<string, unknown> | null, kind: Queu
     autoLowStock?: boolean;
     autoRebook?: boolean;
     autoBridal?: boolean;
+    autoBalanceReminder?: boolean;
   } | undefined;
   if (kind === "confirmation") return wasender?.autoConfirmation !== false;
   if (kind === "groupalert") return wasender?.autoGroupBooking !== false;
@@ -369,6 +370,7 @@ function autoSettingEnabled(settings: Record<string, unknown> | null, kind: Queu
   if (kind === "lowstock") return wasender?.autoLowStock !== false;
   if (kind === "rebook") return wasender?.autoRebook !== false;
   if (kind === "bridal") return wasender?.autoBridal !== false;
+  if (kind === "balance") return wasender?.autoBalanceReminder !== false;
   // Each seasonal offer has its own switch, checked per row in the drain (seasonalOfferLive).
   if (kind === "seasonal") return true;
   // Win-back lives in its own settings block (not wasender) and is opt-in, so

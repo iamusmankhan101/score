@@ -8,6 +8,7 @@
  * The paced /api/cron/booking-queue drain sends the rows later, one at a time.
  */
 
+import { bookingDays, notLastDay } from "@/lib/booking-days";
 import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { activeWhatsAppCredential, isFakePlaceholderPhone, type WhatsAppProviderConfig, ycloudConfigOf } from "@/lib/whatsapp-provider";
@@ -166,6 +167,7 @@ function to12h(time24: string): string {
 
 interface Appointment {
   id: string;
+  bookingGroupId?: string;
   clientId: string;
   clientName: string;
   clientPhone?: string;
@@ -184,6 +186,7 @@ interface InvoiceItem { type?: string; description?: string; }
 /** A sale rung up at the till (or typed by hand) — see lib/salon-invoices.ts. */
 interface PosInvoice {
   id: string;
+  appointmentId?: string;
   clientId?: string;
   clientName: string;
   clientPhone: string;
@@ -357,6 +360,8 @@ async function runFollowupCron() {
 
       const eligible = invoiceTimed ? [] : appointments.filter((appt) => {
         if (appt.status !== "completed") return false;
+        // A multi-day booking gets one thank-you, after its last day.
+        if (notLastDay(appt, appointments)) return false;
         const completedAt = appointmentStartMs(appt.date, appt.endTime || appt.startTime, timezone);
         if (completedAt == null) return false;
         const dueAt = completedAt + followupDelayMinutes * MINUTE_MS;
@@ -420,7 +425,17 @@ async function runFollowupCron() {
         .filter(isCompleteInvoice)
         .map((inv) => {
           const visit = invoicePaidTime(inv, timezone, invoiceTimed);
-          return visit ? { inv, ...visit } : null;
+          if (!visit) return null;
+          // A payment on a multi-day booking (an advance, or styling days paid on day 1)
+          // is thanked once, after the booking's last day — not the day it was paid.
+          const booked = inv.appointmentId ? appointments.find((a) => a.id === inv.appointmentId) : undefined;
+          const last = booked?.bookingGroupId ? bookingDays(booked, appointments).at(-1)! : undefined;
+          if (last && last.date > visit.date) {
+            const time = last.endTime || last.startTime;
+            const completedAt = appointmentStartMs(last.date, time, timezone);
+            if (completedAt != null) return { inv, date: last.date, time, completedAt };
+          }
+          return { inv, ...visit };
         })
         .filter((entry): entry is { inv: PosInvoice; date: string; time: string; completedAt: number } => {
           if (!entry) return false;

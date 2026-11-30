@@ -1,4 +1,5 @@
 import { NextRequest } from "next/server";
+import { withSchedule, type ScheduleDay } from "@/lib/booking-days";
 import { resolveActor } from "@/lib/api-auth";
 import { db } from "@/lib/db";
 import { activeWhatsAppCredential, isFakePlaceholderPhone, type WhatsAppProviderConfig, ycloudConfigOf } from "@/lib/whatsapp-provider";
@@ -16,6 +17,8 @@ interface QueueConfirmationBody {
     totalAmount?: number;
     /** Related people seen in the same visit and billed together. */
     guests?: { name: string; serviceNames: string[] }[];
+    /** Every day of a multi-day booking (lib/booking-days.ts) — listed in its one confirmation. */
+    days?: ScheduleDay[];
   };
   phone: string;
   /** A person deliberately asked for this send — bypass the "already sent"/"already queued" dedupe guards (still subject to every config check). */
@@ -192,14 +195,14 @@ export async function POST(req: NextRequest) {
     const template: string =
       settings?.whatsapp?.confirmation ||
       "Hi {{name}}, your {{service}} booking on {{date}} at {{time}} is confirmed at {{salon_name}}. We look forward to seeing you!";
-    const text = fillTemplate(template, {
+    const text = withSchedule(fillTemplate(template, {
       name: appointment.clientName,
       service,
       date: appointment.date,
       time: to12h(appointment.startTime),
       salon_name: settings?.salon?.name || "the salon",
       amount: String(appointment.totalAmount ?? ""),
-    });
+    }), Array.isArray(appointment.days) ? appointment.days.slice(0, 14) : []);
 
     const now = new Date().toISOString();
     // REPLACE, not IGNORE — a forced resend must actually overwrite a queue row

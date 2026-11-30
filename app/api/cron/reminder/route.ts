@@ -10,11 +10,12 @@
  * The paced /api/cron/booking-queue drain sends the queued rows later, one at a time.
  */
 
+import { bookingDays, notFirstDay, withSchedule } from "@/lib/booking-days";
 import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { activeWhatsAppCredential, isFakePlaceholderPhone, type WhatsAppProviderConfig, ycloudConfigOf } from "@/lib/whatsapp-provider";
 import { appointmentStartMs, isWithinSalonHours, nextSalonOpenMs, timezoneFromSettings, type SalonHoursDay } from "@/lib/appointment-time";
-import { enqueueBridalForUser, ensureWinbackTables } from "@/lib/winback-queue";
+import { enqueueBalanceForUser, enqueueBridalForUser, ensureWinbackTables } from "@/lib/winback-queue";
 
 const MINUTE_MS = 60 * 1000;
 const REMINDER_TARGET_GRACE_MS = 75 * MINUTE_MS;
@@ -202,7 +203,7 @@ function reminderScheduledAt(baseMs: number, settings: Record<string, unknown>, 
 async function runReminderCron() {
   const now = new Date();
 
-  let queued = 0, skipped = 0, bridal = 0;
+  let queued = 0, skipped = 0, bridal = 0, balance = 0;
   let scheduleDelayMs = 0;
 
   const settingsRows = await db.execute(
@@ -240,6 +241,8 @@ async function runReminderCron() {
       // Bridal prep has its own switch (wasender.autoBridal), independent of appointment reminders.
       if (activeWhatsAppCredential(providerConfig)) {
         try { bridal += (await enqueueBridalForUser(userId)).queued; } catch (e) { console.error("[reminder] bridal for", userId, e); }
+        // Multi-day bookings: ask for the remaining payment the morning they start (wasender.autoBalanceReminder).
+        try { balance += (await enqueueBalanceForUser(userId)).queued; } catch (e) { console.error("[reminder] balance for", userId, e); }
       }
       if (!activeWhatsAppCredential(providerConfig) || autoReminder === false || !notificationsEnabled || !template) continue;
 
@@ -260,6 +263,8 @@ async function runReminderCron() {
 
       const eligible = appointments.filter((appt) => {
         if (appt.status === "cancelled" || appt.status === "no-show" || appt.status === "completed") return false;
+        // A multi-day booking gets one reminder, before day 1, listing every day.
+        if (notFirstDay(appt, appointments)) return false;
         const apptTimeMs = appointmentStartMs(appt.date, appt.startTime, timezone);
         if (apptTimeMs == null) return false;
         const nowMs = now.getTime();
@@ -285,13 +290,13 @@ async function runReminderCron() {
         const service = appt.serviceNames.join(", ");
         if (await hasSentForSameVisit(userId, phone, appt.date, service)) { skipped++; continue; }
 
-        const text = fillTemplate(template, {
+        const text = withSchedule(fillTemplate(template, {
           name:       appt.clientName,
           service:    appt.serviceNames[0] || "",
           date:       appt.date,
           time:       to12h(appt.startTime),
           salon_name: salonName,
-        });
+        }), bookingDays(appt, appointments));
 
         scheduleDelayMs += reminderSpacingMs();
         await queueReminder({
@@ -308,7 +313,7 @@ async function runReminderCron() {
     }
   }
 
-  return { queued, skipped, bridal };
+  return { queued, skipped, bridal, balance };
 }
 
 export async function GET(req: NextRequest) {
