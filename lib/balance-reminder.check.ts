@@ -26,6 +26,12 @@ assert.equal(findBalanceDue(booking, [], "2026-11-30")[0].remaining, 85000);
 assert.equal(findBalanceDue(booking, [{ id: "i2", appointmentId: "d2", status: "paid", total: 20000 }], "2026-11-30")[0].remaining, 65000);
 // Day 1 cancelled → the booking now starts on day 2, asked then.
 assert.equal(findBalanceDue([{ ...booking[0], status: "cancelled" }, booking[1], booking[2]], [], "2026-12-01")[0].remaining, 75000);
-// Single-day booking → not this reminder.
-assert.equal(findBalanceDue([day("x", "2026-11-30", 5000, { bookingGroupId: undefined })], [], "2026-11-30").length, 0);
+// One-day booking, nothing paid yet → a normal visit, no message.
+const one = day("x", "2026-11-30", 5000, { bookingGroupId: undefined });
+assert.equal(findBalanceDue([one], [], "2026-11-30").length, 0);
+// One-day booking with an advance → remaining asked that morning, once (row id = the appointment).
+const [o] = findBalanceDue([one], [{ id: "a", appointmentId: "x", status: "partial", total: 5000, advanceAmount: 2000 }], "2026-11-30");
+assert.equal(o.remaining, 3000); assert.equal(o.groupId, "x"); assert.equal(o.days, 1);
+// One-day booking already paid in full → nothing.
+assert.equal(findBalanceDue([one], [{ id: "a", appointmentId: "x", status: "paid", total: 5000 }], "2026-11-30").length, 0);
 console.log("balance reminder checks passed");

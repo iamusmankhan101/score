@@ -6,7 +6,7 @@ import { saveSettingsToDB } from "./turso-sync";
 import { cacheGet, cacheSet } from "./sync-records";
 import { REBOOK_DEFAULT_TEMPLATE } from "./rebook";
 import { BRIDAL_DAY_BEFORE_TEMPLATE, BRIDAL_SKINCARE_TEMPLATE } from "./bridal";
-import { BALANCE_REMINDER_TEMPLATE } from "./balance-reminder";
+import { BALANCE_REMINDER_TEMPLATE, OLD_BALANCE_REMINDER_TEMPLATE } from "./balance-reminder";
 import type { SeasonalOffer } from "./seasonal";
 
 const STORAGE_KEY = "werzio_settings";
@@ -285,7 +285,12 @@ function load() {
       attendance: { ...dynamicDefaults.attendance, ...saved.attendance },
       notifications: { ...dynamicDefaults.notifications, ...saved.notifications },
       appearance: { ...dynamicDefaults.appearance, ...saved.appearance },
-      whatsapp: { ...dynamicDefaults.whatsapp, ...saved.whatsapp },
+      whatsapp: {
+        ...dynamicDefaults.whatsapp,
+        ...saved.whatsapp,
+        // The first default said "{{days}}-day booking"; an unedited copy moves to the current wording.
+        ...(saved.whatsapp?.balanceReminder === OLD_BALANCE_REMINDER_TEMPLATE ? { balanceReminder: BALANCE_REMINDER_TEMPLATE } : {}),
+      },
       birthday: { ...dynamicDefaults.birthday, ...saved.birthday },
       winback:  { ...dynamicDefaults.winback,  ...saved.winback  },
       loyalty:  { ...dynamicDefaults.loyalty,  ...saved.loyalty  },

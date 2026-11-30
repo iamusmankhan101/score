@@ -15,7 +15,7 @@ import { appointmentStartMs, isWithinSalonHours, nextSalonOpenMs, timezoneFromSe
 import { findRebookDue, rebookTemplateVars, REBOOK_DEFAULT_TEMPLATE, type RebookAppointment, type RebookClient, type RebookInvoice, type RebookService } from "./rebook";
 import { BRIDAL_DAY_BEFORE_TEMPLATE, BRIDAL_SKINCARE_TEMPLATE, bridalTemplateVars, findBridalDue, type BridalSent } from "./bridal";
 import { activeOffers, seasonalAudience, type SeasonalOffer } from "./seasonal";
-import { BALANCE_REMINDER_TEMPLATE, balanceTemplateVars, findBalanceDue } from "./balance-reminder";
+import { BALANCE_REMINDER_TEMPLATE, balanceTemplateVars, findBalanceDue, OLD_BALANCE_REMINDER_TEMPLATE } from "./balance-reminder";
 import type { SalonInvoice } from "./salon-invoices";
 import type { Appointment } from "./types";
 
@@ -470,8 +470,8 @@ export async function enqueueBridalForUser(userId: string, nowMs = Date.now()): 
 }
 
 /**
- * Remaining-payment reminders (lib/balance-reminder.ts): the morning a multi-day
- * booking starts, ask for what's still owed. Hourly from /api/cron/reminder; the
+ * Remaining-payment reminders (lib/balance-reminder.ts): the morning a booking
+ * starts, ask for what's still owed. Hourly from /api/cron/reminder; the
  * row id is the booking group, so each booking is asked once.
  */
 export async function enqueueBalanceForUser(userId: string, nowMs = Date.now()): Promise<{ queued: number }> {
@@ -480,12 +480,12 @@ export async function enqueueBalanceForUser(userId: string, nowMs = Date.now()):
   const wasender = settings.wasender as Record<string, unknown> | undefined;
   if (wasender?.enabled === false || wasender?.autoBalanceReminder === false) return { queued: 0 };
   const appointments = await loadEntity<Appointment>(userId, "appointments");
-  if (!appointments.some((a) => a.bookingGroupId)) return { queued: 0 };
   const due = findBalanceDue(appointments, await loadEntity<SalonInvoice>(userId, "salon_invoices"), salonToday(settings, nowMs));
   if (due.length === 0) return { queued: 0 };
 
   const clients = await loadEntity<{ id: string; phone?: string }>(userId, "clients");
-  const template = (settings.whatsapp as Record<string, string> | undefined)?.balanceReminder?.trim() || BALANCE_REMINDER_TEMPLATE;
+  const saved = (settings.whatsapp as Record<string, string> | undefined)?.balanceReminder?.trim();
+  const template = !saved || saved === OLD_BALANCE_REMINDER_TEMPLATE ? BALANCE_REMINDER_TEMPLATE : saved;
   const salonName = (settings.salon as { name?: string } | undefined)?.name || "Your Salon";
   const createdAt = new Date(nowMs).toISOString();
   let cursor = nowMs + randBetween(5 * MINUTE_MS, 15 * MINUTE_MS);
