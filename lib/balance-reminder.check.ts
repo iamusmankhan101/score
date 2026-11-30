@@ -20,12 +20,12 @@ assert.equal(findBalanceDue(booking, [adv], "2026-12-01").length, 0);
 assert.equal(findBalanceDue(booking, [adv], "2026-12-02").length, 0);
 // Fully paid (advance + its balance receipt) → nothing.
 assert.equal(findBalanceDue(booking, [{ ...adv, status: "paid" }, { id: "r1", appointmentId: "d1", status: "paid", total: 55000, balanceInvoiceOf: "i1" }], "2026-11-30").length, 0);
-// Nothing paid at all → whole amount.
-assert.equal(findBalanceDue(booking, [], "2026-11-30")[0].remaining, 85000);
+// Nothing paid at all → no message, even for a multi-day booking.
+assert.equal(findBalanceDue(booking, [], "2026-11-30").length, 0);
 // Payments on other days of the same booking count too.
 assert.equal(findBalanceDue(booking, [{ id: "i2", appointmentId: "d2", status: "paid", total: 20000 }], "2026-11-30")[0].remaining, 65000);
 // Day 1 cancelled → the booking now starts on day 2, asked then.
-assert.equal(findBalanceDue([{ ...booking[0], status: "cancelled" }, booking[1], booking[2]], [], "2026-12-01")[0].remaining, 75000);
+assert.equal(findBalanceDue([{ ...booking[0], status: "cancelled" }, booking[1], booking[2]], [{ ...adv, appointmentId: "d2" }], "2026-12-01")[0].remaining, 45000);
 // One-day booking, nothing paid yet → a normal visit, no message.
 const one = day("x", "2026-11-30", 5000, { bookingGroupId: undefined });
 assert.equal(findBalanceDue([one], [], "2026-11-30").length, 0);

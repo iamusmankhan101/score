@@ -1748,7 +1748,7 @@ function WhatsAppSection() {
         />
         <AutoRow
           label="Remaining Payment Reminder"
-          hint="The morning a booking starts, the client is told the total, what's paid and what's left, and asked to clear it that day. Multi-day bookings always; one-day bookings once an advance has been paid"
+          hint="The morning a booking starts, the client is told the total, what's paid and what's left, and asked to clear it that day. Only for bookings where an advance was paid"
           enabled={isEnabled && form.autoBalanceReminder !== false}
           disabled={!isEnabled}
           onToggle={() => set("autoBalanceReminder", form.autoBalanceReminder === false)}

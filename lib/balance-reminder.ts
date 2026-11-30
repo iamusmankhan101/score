@@ -1,9 +1,9 @@
 /**
- * Remaining-payment reminder, sent the morning a booking starts. A multi-day
- * booking (e.g. two days of party styling, then the bridal day) is asked
- * whenever anything is owed, instead of leaving it to the last day; a one-day
- * booking only once an advance has been paid — otherwise every client who
- * simply pays at the end of her visit would get a payment demand. Pure targeting
+ * Remaining-payment reminder, sent the morning a booking starts, for any
+ * booking (one day or several) where an advance or part payment has been made
+ * and a balance is left — so a multi-day booking (styling days, then the bridal
+ * day) settles up on day 1 instead of the last. Nothing paid yet = a normal
+ * visit paid at the end, so no message. Pure targeting
  * lives here; queueing is enqueueBalanceForUser in lib/winback-queue.ts, run by
  * the hourly /api/cron/reminder scan.
  */
@@ -52,8 +52,8 @@ export function findBalanceDue(appointments: Appointment[], invoices: Inv[], tod
     const paid = linked.filter((inv) => inv.appointmentId && ids.has(inv.appointmentId))
       .reduce((s, inv) => s + revenueAmount(inv), 0);
     const remaining = Math.round(total - paid);
-    // One day with nothing paid yet is just a normal visit, paid at the end.
-    if (days.length === 1 && paid <= 0) continue;
+    // Nothing paid yet is just a normal visit, paid at the end.
+    if (paid <= 0) continue;
     if (remaining > 0) due.push({ groupId, first, days: days.length, total, paid, remaining });
   }
   return due;
