@@ -1,6 +1,8 @@
 import Link from "next/link";
 import Image from "next/image";
 import DashboardMockup from "../../components/DashboardMockup";
+import Navbar from "../../components/Navbar";
+import Footer from "../../components/Footer";
 import { pageMetadata, webPageJsonLd } from "../../lib/seo";
 import styles from "./guides.module.css";
 
@@ -36,7 +38,7 @@ function Visual({ kind }: { kind: string }) {
 
 export default function GuidesPage() {
   const schema = webPageJsonLd({ name: "Salon Central How-to Guides", description: "Step-by-step guides for every Salon Central feature.", path: "/guides" });
-  return <main className={styles.page}>
+  return <><Navbar dark /><main className={styles.page}>
     <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(schema) }} />
     <header className={styles.hero}>
       <div><p className={styles.eyebrow}>SALON CENTRAL ACADEMY</p><h1>How to run your salon<br /><em>one feature at a time.</em></h1><p className={styles.heroText}>Practical guides for bookings, payments, leads, staff, inventory, payroll, loyalty, and every workflow inside Salon Central.</p><Link href="/#features" className={styles.backLink}>Explore all features →</Link></div>
@@ -44,5 +46,5 @@ export default function GuidesPage() {
     </header>
     <section className={styles.guideGrid} aria-label="Feature how-to guides">{guides.map((guide, index) => <article className={styles.guide} key={guide.title}><div className={styles.guideVisual}><span className={styles.number}>{String(index + 1).padStart(2, "0")}</span><Visual kind={guide.visual} /></div><div className={styles.guideContent}><p className={styles.kicker}>{guide.kicker}</p><h2>{guide.title}</h2><p className={styles.body}>{guide.body}</p><details><summary>Open step-by-step guide</summary><ol>{guide.steps.map((step) => <li key={step}>{step}</li>)}</ol></details></div></article>)}</section>
     <section className={styles.bottomCta}><p className={styles.eyebrow}>READY TO TRY IT?</p><h2>See your salon workflow in action.</h2><Link href="/#demo" className={styles.cta}>Book a free demo →</Link></section>
-  </main>;
+  </main><Footer /></>;
 }
