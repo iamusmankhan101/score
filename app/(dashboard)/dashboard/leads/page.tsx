@@ -22,6 +22,7 @@ import {
 } from "@/lib/clinic";
 import type { Client } from "@/lib/types";
 import { newClientId } from "@/lib/ids";
+import { syncFromDB } from "@/lib/turso-sync";
 
 const INP: React.CSSProperties = { width: "100%", boxSizing: "border-box", padding: "9px 11px", borderRadius: 9, border: "1px solid #e4e4ee", fontSize: 13, color: "#1a1a2e", outline: "none", background: "#fff" };
 const STAGE_COLOR: Record<LeadStage, string> = {
@@ -54,7 +55,10 @@ export default function LeadsPage() {
       setLeads(getLeads()); setClients(getStoredClients()); setInvoices(getSalonInvoices()); setConsultations(getConsultations());
     };
     load();
-    return subscribeToStoredData(load);
+    void syncFromDB().finally(load);
+    const refresh = window.setInterval(() => { if (!document.hidden) void syncFromDB().finally(load); }, 30_000);
+    const unsubscribe = subscribeToStoredData(load);
+    return () => { window.clearInterval(refresh); unsubscribe(); };
   }, []);
 
   const save = (lead: Lead) => setLeads(upsertRecord(getLeads, saveLeads, { ...lead, updatedAt: new Date().toISOString() }));
