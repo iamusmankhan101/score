@@ -59,6 +59,23 @@ function WhatsAppPreview() {
   );
 }
 
+function LeadCapturePreview() {
+  return (
+    <div className={styles.prev}>
+      <div className={styles.waHeader}>
+        <div className={styles.waAvatar}>L</div>
+        <div><div className={styles.waName}>Leads &amp; Pipeline</div><div className={styles.waStatus}>● Live capture</div></div>
+      </div>
+      <div className={styles.waMsgs}>
+        <div className={styles.waTag}>New Lead · Website</div>
+        <div className={`${styles.waMsg} ${styles.waMsgOut}`}>Ayesha · Facial package enquiry</div>
+        <div className={styles.waTag}>New Lead · Facebook</div>
+        <div className={`${styles.waMsg} ${styles.waMsgOut}`}>Sana · Summer campaign</div>
+      </div>
+    </div>
+  );
+}
+
 function ClientPreview() {
   const selected = new Set(["1-0", "0-3", "2-2"]);
   return (
@@ -398,6 +415,14 @@ const features = [
     desc: "Keep clients coming back with targeted messages and loyalty programmes.",
     bullets: ["SMS reminders", "WhatsApp promotions", "Birthday offers", "Loyalty rewards"],
     preview: <WhatsAppPreview />,
+  },
+  {
+    icon: Megaphone,
+    color: "#7c3aed",
+    title: "Lead Capture & Pipeline",
+    desc: "Bring enquiries from Facebook Lead Ads, custom websites, or WordPress forms into one follow-up pipeline.",
+    bullets: ["Facebook Lead Ads integration", "Custom website webhook", "WordPress form support", "Campaign source attribution"],
+    preview: <LeadCapturePreview />,
   },
   {
     icon: Package,

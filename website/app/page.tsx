@@ -65,6 +65,8 @@ const softwareJsonLd = {
     "Point of Sale (POS)",
     "WhatsApp Reminders",
     "Online Booking Page",
+    "Facebook Lead Ads and website lead capture",
+    "Leads and pipeline management",
     "Invoicing",
     "Revenue Management",
     "Staff Management",
