@@ -159,7 +159,12 @@ export interface BillingUser {
   paymentNotice: PaymentNotice | null;
 }
 
-export interface PaymentNotice { amount: number; dueDate: string } // 0 / "" = not shown
+export interface PaymentNotice {
+  amount: number;
+  dueDate: string;
+  /** Absolute date used for the warning; null/empty means no freeze warning. */
+  freezeDate?: string;
+} // null = not shown
 
 export interface PaymentMethod {
   id: string;
@@ -230,7 +235,7 @@ function parsePaymentNotice(raw: unknown): PaymentNotice | null {
   if (typeof raw !== "string" || !raw) return null;
   try {
     const n = JSON.parse(raw) as Partial<PaymentNotice>;
-    return { amount: Number(n.amount) || 0, dueDate: n.dueDate || "" };
+    return { amount: Number(n.amount) || 0, dueDate: n.dueDate || "", freezeDate: n.freezeDate || undefined };
   } catch { return null; }
 }
 

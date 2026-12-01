@@ -23,6 +23,7 @@ import { whatsAppConnected } from "@/lib/whatsapp-scheduler";
 import { settleServiceConsumption } from "@/lib/inventory-consumption";
 import { businessTypeOf } from "@/lib/clinic-core";
 import { getLang, startUrdu } from "@/lib/urdu";
+import { daysBetween, todayIso } from "@/lib/pointly/billing";
 
 // ─── Notification chime ───────────────────────────────────────────────────────
 
@@ -607,7 +608,7 @@ export default function DashboardShell({ children }: { children: React.ReactNode
   const seenBookingAlertIds = useRef(new Set<string>());
   const [lowStockCount,     setLowStockCount]     = useState(0);
   const [outStockCount,     setOutStockCount]     = useState(0);
-  const [unpaidInvoice, setUnpaidInvoice] = useState<{ number: string; amount: number; status: string; dueDate: string } | null>(null);
+  const [unpaidInvoice, setUnpaidInvoice] = useState<{ number: string; amount: number; status: string; dueDate: string; freezeDate?: string } | null>(null);
   const [invoiceBadgeDismissed, setInvoiceBadgeDismissed] = useState(false);
   const adminNoticeShown = useRef(false); // an admin-set notice wins over the invoice-derived one
   const [waStatus,      setWaStatus]       = useState<"unknown" | "connected" | "disconnected">("unknown");
@@ -832,7 +833,7 @@ export default function DashboardShell({ children }: { children: React.ReactNode
     // Check suspension status
     if (user.role !== "staff") fetch(`/api/billing/status?userId=${encodeURIComponent(dataOwnerId)}`)
       .then((r) => r.json())
-      .then((data: { ok: boolean; suspended?: boolean; reason?: string | null; paymentNotice?: { amount: number; dueDate: string } | null }) => {
+      .then((data: { ok: boolean; suspended?: boolean; reason?: string | null; paymentNotice?: { amount: number; dueDate: string; freezeDate?: string } | null }) => {
         if (data.ok && data.suspended) {
           setSuspended(true);
           setSuspReason(data.reason ?? null);
@@ -840,7 +841,7 @@ export default function DashboardShell({ children }: { children: React.ReactNode
         // Admin switched the "payment pending" banner on for this salon.
         if (data.ok && data.paymentNotice) {
           adminNoticeShown.current = true;
-          setUnpaidInvoice({ number: "Payment pending", amount: data.paymentNotice.amount, status: "due", dueDate: data.paymentNotice.dueDate });
+          setUnpaidInvoice({ number: "Payment pending", amount: data.paymentNotice.amount, status: "due", dueDate: data.paymentNotice.dueDate, freezeDate: data.paymentNotice.freezeDate });
           setInvoiceBadgeDismissed(false);
         }
       })
@@ -1259,6 +1260,11 @@ export default function DashboardShell({ children }: { children: React.ReactNode
               <div style={{ fontSize: 11, color: "#9898b0", marginBottom: 10 }}>
                 {unpaidInvoice.number}{unpaidInvoice.dueDate ? ` · Due ${unpaidInvoice.dueDate}` : ""}
               </div>
+              {unpaidInvoice.freezeDate && (
+                <div style={{ fontSize: 11, lineHeight: 1.45, color: "#dc2626", fontWeight: 800, marginBottom: 10 }}>
+                  Account will be frozen in {Math.max(0, daysBetween(todayIso(), unpaidInvoice.freezeDate))} day{daysBetween(todayIso(), unpaidInvoice.freezeDate) === 1 ? "" : "s"} if this invoice remains unpaid.
+                </div>
+              )}
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
                 <span style={{ fontSize: 16, fontWeight: 800, color: unpaidInvoice.status === "overdue" ? "#dc2626" : "#d97706" }}>
                   {unpaidInvoice.amount > 0 ? `PKR ${unpaidInvoice.amount.toLocaleString()}` : ""}

@@ -234,7 +234,10 @@ async function runDaily(resend: Resend): Promise<{ invoicesGenerated: number; em
     }
 
     // ── Step 3: Suspend if unpaid 10+ days after due_date ──────────────────
-    const suspendAfter = addDays(inv.dueDate, SUSPENSION_GRACE_DAYS);
+    // An admin may set a per-salon freeze warning date. It also becomes the
+    // actual freeze date for that unpaid invoice; without one, use the normal
+    // billing grace period.
+    const suspendAfter = user.paymentNotice?.freezeDate || addDays(inv.dueDate, SUSPENSION_GRACE_DAYS);
     if (today >= suspendAfter && !user.suspended) {
       await suspendUser(user.id, `Invoice ${inv.number} unpaid — payment was due ${inv.dueDate}. Suspended on ${today}.`);
       usersSuspended++;

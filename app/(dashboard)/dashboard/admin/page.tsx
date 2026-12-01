@@ -18,6 +18,7 @@ import { fmtCurrency as fmt } from "@/lib/format";
 import { PLAN_CONFIGS, ORDERED_PLANS, type PlanId } from "@/lib/plan-limits";
 import { DEFAULT_BANK_DETAILS, DEFAULT_BILLED_FROM, LIFETIME_TERM_MONTHS, isLifetimeTerm, termLabel, type BilledFrom } from "@/lib/billing-constants";
 import AdminWhatsAppModal from "@/components/admin-whatsapp-modal";
+import { addDays, daysBetween, todayIso } from "@/lib/pointly/billing";
 
 interface BillingUserRow {
   id: string;
@@ -31,7 +32,7 @@ interface BillingUserRow {
   suspended: boolean;
   suspensionReason: string | null;
   paymentMethodId: string | null;
-  paymentNotice: { amount: number; dueDate: string } | null;
+  paymentNotice: { amount: number; dueDate: string; freezeDate?: string } | null;
 }
 
 interface PaymentMethodRow {
@@ -572,14 +573,19 @@ function PaymentMethodModal({ row, methods, onClose, onSaved }: {
   );
 }
 
-function PaymentNoticeModal({ row, onClose, onSaved }: {
+function PaymentNoticeModal({ row, salons, onSelectSalon, onClose, onSaved }: {
   row: BillingUserRow;
+  salons: BillingUserRow[];
+  onSelectSalon: (row: BillingUserRow) => void;
   onClose: () => void;
   onSaved: (userId: string, notice: BillingUserRow["paymentNotice"]) => void;
 }) {
   const [show, setShow] = useState(!!row.paymentNotice);
   const [amount, setAmount] = useState(row.paymentNotice?.amount ? String(row.paymentNotice.amount) : "");
   const [dueDate, setDueDate] = useState(row.paymentNotice?.dueDate ?? "");
+  const existingFreezeDays = row.paymentNotice?.freezeDate ? Math.max(1, daysBetween(todayIso(), row.paymentNotice.freezeDate)) : "";
+  const [freezeWarning, setFreezeWarning] = useState(existingFreezeDays !== "");
+  const [freezeInDays, setFreezeInDays] = useState(existingFreezeDays === "" ? "" : String(existingFreezeDays));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -590,11 +596,11 @@ function PaymentNoticeModal({ row, onClose, onSaved }: {
       const res = await fetch("/api/billing/set-payment-notice", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ userId: row.id, show, amount: Number(amount) || 0, dueDate }),
+        body: JSON.stringify({ userId: row.id, show, amount: Number(amount) || 0, dueDate, freezeInDays: freezeWarning ? Number(freezeInDays) || 1 : null }),
       });
       const data = await res.json();
       if (!data.ok) throw new Error(data.error || "Failed to save");
-      onSaved(row.id, show ? { amount: Number(amount) || 0, dueDate } : null);
+      onSaved(row.id, show ? { amount: Number(amount) || 0, dueDate, freezeDate: freezeWarning ? addDays(todayIso(), Math.max(1, Number(freezeInDays) || 1)) : undefined } : null);
       onClose();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to save");
@@ -607,14 +613,20 @@ function PaymentNoticeModal({ row, onClose, onSaved }: {
   return (
     <div onClick={saving ? undefined : onClose} style={{ position: "fixed", inset: 0, background: "rgba(17,17,27,0.5)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 200, padding: 20 }}>
       <div onClick={(e) => e.stopPropagation()} style={{ background: "#fff", borderRadius: 16, width: 440, maxWidth: "100%", boxShadow: "0 24px 64px rgba(0,0,0,0.25)", overflow: "hidden" }}>
-        <div style={{ padding: "20px 24px", borderBottom: "1px solid #f0f0f8", display: "flex", alignItems: "center", gap: 12 }}>
+          <div style={{ padding: "20px 24px", borderBottom: "1px solid #f0f0f8", display: "flex", alignItems: "center", gap: 12 }}>
           <div style={{ flex: 1 }}>
             <div style={{ fontSize: 15, fontWeight: 800, color: "#1a1a2e" }}>Payment pending banner</div>
             <div style={{ fontSize: 12, color: "#9898b0" }}>{row.salonName}</div>
           </div>
           <button onClick={onClose} disabled={saving} style={{ background: "none", border: "none", cursor: "pointer", padding: 4, color: "#9898b0" }}><X size={16} /></button>
-        </div>
-        <div style={{ padding: "20px 24px", display: "flex", flexDirection: "column", gap: 14 }}>
+          </div>
+          <div style={{ padding: "20px 24px", display: "flex", flexDirection: "column", gap: 14 }}>
+          <div>
+            <div style={{ fontSize: 11, fontWeight: 700, color: "#6b6b8a", marginBottom: 6 }}>Show for salon</div>
+            <select value={row.id} onChange={(e) => { const selected = salons.find((salon) => salon.id === e.target.value); if (selected) onSelectSalon(selected); }} disabled={saving} style={input}>
+              {salons.map((salon) => <option key={salon.id} value={salon.id}>{salon.salonName} — {salon.ownerName}</option>)}
+            </select>
+          </div>
           <label style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 13, fontWeight: 700, color: "#1a1a2e", cursor: "pointer" }}>
             <input type="checkbox" checked={show} onChange={(e) => setShow(e.target.checked)} disabled={saving} />
             Show &quot;payment pending&quot; banner in this salon&apos;s dashboard
@@ -622,6 +634,14 @@ function PaymentNoticeModal({ row, onClose, onSaved }: {
           <div style={{ opacity: show ? 1 : 0.5 }}>
             <div style={{ fontSize: 11, fontWeight: 700, color: "#6b6b8a", marginBottom: 6 }}>Amount (PKR) — optional</div>
             <input type="number" min={0} value={amount} onChange={(e) => setAmount(e.target.value)} disabled={saving || !show} style={input} />
+          </div>
+          <label style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 13, fontWeight: 700, color: "#1a1a2e", cursor: show ? "pointer" : "default", opacity: show ? 1 : 0.5 }}>
+            <input type="checkbox" checked={freezeWarning} onChange={(e) => setFreezeWarning(e.target.checked)} disabled={saving || !show} />
+            Warn that the account will be frozen if the invoice remains unpaid
+          </label>
+          <div style={{ opacity: show && freezeWarning ? 1 : 0.5 }}>
+            <div style={{ fontSize: 11, fontWeight: 700, color: "#6b6b8a", marginBottom: 6 }}>Freeze in (days)</div>
+            <input type="number" min={1} max={365} value={freezeInDays} onChange={(e) => setFreezeInDays(e.target.value)} disabled={saving || !show || !freezeWarning} placeholder="e.g. 7" style={input} />
           </div>
           <div style={{ opacity: show ? 1 : 0.5 }}>
             <div style={{ fontSize: 11, fontWeight: 700, color: "#6b6b8a", marginBottom: 6 }}>Due date — optional</div>
@@ -952,7 +972,7 @@ function SalonAccountsPanel() {
         <InvoicesModal row={invoiceTarget} onClose={() => setInvoiceTarget(null)} onMarkedPaid={handleMarkedPaid} />
       )}
       {noticeTarget && (
-        <PaymentNoticeModal row={noticeTarget} onClose={() => setNoticeTarget(null)} onSaved={handleNoticeSaved} />
+        <PaymentNoticeModal key={noticeTarget.id} row={noticeTarget} salons={rows} onSelectSalon={setNoticeTarget} onClose={() => setNoticeTarget(null)} onSaved={handleNoticeSaved} />
       )}
       {paymentTarget && (
         <PaymentMethodModal row={paymentTarget} methods={methods} onClose={() => setPaymentTarget(null)} onSaved={handlePaymentMethodSaved} />

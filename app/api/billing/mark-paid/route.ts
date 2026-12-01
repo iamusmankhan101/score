@@ -6,7 +6,7 @@
 import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { requireAdmin } from "@/lib/api-auth";
-import { ensureBillingTables, markInvoicePaidDB, unsuspendUser } from "@/lib/billing-db";
+import { ensureBillingTables, markInvoicePaidDB, setPaymentNotice, unsuspendUser } from "@/lib/billing-db";
 
 export async function POST(req: NextRequest) {
   if (!(await requireAdmin(req))) {
@@ -43,6 +43,9 @@ export async function POST(req: NextRequest) {
     }
 
     await unsuspendUser(userId);
+    // A paid invoice should no longer show the targeted unpaid-payment or
+    // freeze warning. The admin can configure a new notice for a later cycle.
+    await setPaymentNotice(userId, null);
     return Response.json({ ok: true });
   } catch (err) {
     console.error("[billing/mark-paid] error:", err);
