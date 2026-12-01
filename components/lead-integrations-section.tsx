@@ -7,7 +7,7 @@ import { saveSettings, settingsStore } from "@/lib/settings-store";
 import { LEAD_STAGES } from "@/lib/clinic";
 
 type PipelineStage = { id: string; label: string };
-type WebsiteStatus = { configured: boolean; key: string | null; endpoint: string };
+type WebsiteStatus = { configured: boolean; salonId?: string; key: string | null; endpoint: string };
 type FacebookStatus = { connected: boolean; pageId: string | null; pageName: string | null; callbackUrl: string | null; leadCount: number; lastLead: string | null };
 const inputStyle: CSSProperties = { width: "100%", boxSizing: "border-box", height: 46, padding: "0 13px", borderRadius: 10, border: "1.5px solid #e5e3ef", fontSize: 13, color: "#29293d", outline: "none", background: "#fff" };
 const buttonStyle: CSSProperties = { display: "inline-flex", alignItems: "center", gap: 7, padding: "11px 18px", border: 0, borderRadius: 10, background: "linear-gradient(135deg,#6D28D9,#9333EA)", color: "#fff", fontWeight: 800, cursor: "pointer" };
@@ -61,9 +61,16 @@ export default function LeadIntegrationsSection() {
     setMessage("Pipeline tags saved.");
   }
 
+  async function copyWebsiteCode() {
+    if (!website.key || !website.salonId) return;
+    const code = `<script>async function sendSalonEnquiry(form){const data=Object.fromEntries(new FormData(form));const response=await fetch(${JSON.stringify(website.endpoint)},{method:"POST",headers:{"Content-Type":"application/json","x-api-key":${JSON.stringify(website.key)}},body:JSON.stringify({salonId:${JSON.stringify(website.salonId)},name:data.name,phone:data.phone,email:data.email,notes:data.message||data.notes,source:"Website"})});if(!response.ok)throw new Error("Could not send enquiry");return response.json();}</script>`;
+    await navigator.clipboard?.writeText(code);
+    setMessage("Website form code copied.");
+  }
+
   return <section style={{ maxWidth: 900 }}>
     <h2 style={{ margin: "0 0 8px", color: "#1d1d2f", fontSize: 20, fontWeight: 900 }}>Lead capture integrations</h2>
-    <p style={{ margin: "0 0 24px", color: "#8b88a4", fontSize: 13, lineHeight: 1.6 }}>Connect website enquiries and Facebook Lead Ads exactly like ARK CRM. New enquiries arrive in Leads &amp; Pipeline with source and campaign attribution.</p>
+    <p style={{ margin: "0 0 24px", color: "#8b88a4", fontSize: 13, lineHeight: 1.6 }}>Connect enquiries from custom websites, WordPress forms, and Facebook Lead Ads. All new enquiries arrive in Leads &amp; Pipeline with source and campaign attribution.</p>
     <div style={{ padding: 24, border: "1px solid #ddd6fe", background: "#faf8ff", borderRadius: 16 }}>
       <h3 style={{ margin: "0 0 6px", color: "#1d1d2f", fontSize: 16, fontWeight: 900 }}>Website enquiries</h3>
       <p style={{ margin: "0 0 18px", color: "#8b88a4", fontSize: 12, lineHeight: 1.5 }}>Generate a salon-specific key. Your website should POST to <code>{website.endpoint}</code> with the key in the <code>x-api-key</code> header.</p>
@@ -72,7 +79,12 @@ export default function LeadIntegrationsSection() {
         {website.key && <button type="button" onClick={() => { void navigator.clipboard?.writeText(website.key || ""); setMessage("Website key copied."); }} style={{ ...buttonStyle, background: "#fff", color: "#6d28d9", border: "1px solid #ddd6fe" }}><Copy size={14} /> Copy key</button>}
         <button type="button" disabled={busy} onClick={() => void rotateWebsiteKey()} style={buttonStyle}>{website.configured ? <RefreshCw size={14} /> : <Plus size={14} />}{website.configured ? "Rotate key" : "Generate key"}</button>
       </div>
-      <small style={{ display: "block", marginTop: 10, color: "#9898b0", lineHeight: 1.5 }}>Endpoint: <code>/api/inbound</code> · Include <code>salonId</code>, <code>name</code>, and <code>phone</code>. Optional fields include email, campaign, referrer, and notes.</small>
+      <small style={{ display: "block", marginTop: 10, color: "#9898b0", lineHeight: 1.5 }}>Your salon ID: <code>{website.salonId || "—"}</code> · Custom sites can use the copied JavaScript code; WordPress forms can POST their fields to the same endpoint.</small>
+      {website.key && website.salonId && <button type="button" onClick={() => void copyWebsiteCode()} style={{ ...buttonStyle, marginTop: 14 }}><Copy size={14} /> Copy website form code</button>}
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(260px,1fr))", gap: 14, marginTop: 18 }}>
+        <div style={{ padding: 16, borderRadius: 10, background: "#fff", border: "1px solid #e5e3ef", color: "#6f6b8d", fontSize: 12, lineHeight: 1.6 }}><strong style={{ color: "#29293d", display: "block", marginBottom: 8 }}>Custom-built website</strong><ol style={{ margin: 0, paddingLeft: 18 }}><li>Generate the website key above.</li><li>Copy the website form code.</li><li>Paste it into the form submit handler.</li><li>Map name, phone, email, and message.</li><li>Submit a test enquiry and check New Lead.</li></ol></div>
+        <div style={{ padding: 16, borderRadius: 10, background: "#fff", border: "1px solid #e5e3ef", color: "#6f6b8d", fontSize: 12, lineHeight: 1.6 }}><strong style={{ color: "#29293d", display: "block", marginBottom: 8 }}>WordPress website</strong><ol style={{ margin: 0, paddingLeft: 18 }}><li>Generate the website key above.</li><li>Open your form plugin’s Webhook/Action settings.</li><li>Use <code>{website.endpoint}</code> as the POST URL.</li><li>Send <code>x-api-key</code> or <code>websiteKey</code>.</li><li>Include salon ID <code>{website.salonId || "shown above"}</code>.</li><li>Map name, phone, email, and message, then test.</li></ol></div>
+      </div>
     </div>
 
     <div style={{ marginTop: 18, padding: 24, border: "1px solid #ddd6fe", background: "#faf8ff", borderRadius: 16 }}>

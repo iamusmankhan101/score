@@ -10,7 +10,7 @@ export async function GET(req: NextRequest) {
   if (!actor || !isSalonAdmin(actor)) return NextResponse.json({ ok: false, error: "Forbidden" }, { status: 403 });
   const settings = await readSalonSettings(actor.userId);
   const key = settings.leadIntegrations?.websiteKey;
-  return NextResponse.json({ ok: true, key: mask(key), configured: !!key, endpoint: `${req.nextUrl.origin}/api/inbound` });
+  return NextResponse.json({ ok: true, salonId: actor.userId, key: mask(key), configured: !!key, endpoint: `${req.nextUrl.origin}/api/inbound` });
 }
 
 export async function POST(req: NextRequest) {

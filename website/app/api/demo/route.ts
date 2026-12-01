@@ -22,6 +22,37 @@ export async function POST(req: NextRequest) {
 
   const submittedAt = new Date().toLocaleString("en-PK", { timeZone: "Asia/Karachi" });
 
+  // Keep the inbound key on the website server. Never expose it in the browser.
+  const inboundUrl = (process.env.SALON_CENTRAL_INBOUND_URL || "https://app.saloncentral.xyz/api/inbound").replace(/\/$/, "");
+  const salonId = process.env.SALON_CENTRAL_SALON_ID?.trim();
+  const websiteKey = process.env.SALON_CENTRAL_WEBSITE_KEY?.trim();
+
+  if (salonId && websiteKey) {
+    try {
+      const inbound = await fetch(inboundUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-api-key": websiteKey },
+        body: JSON.stringify({
+          salonId,
+          name,
+          email,
+          phone,
+          source: "Website",
+          campaign: "Salon Central website demo",
+          interest: "Salon Central demo",
+          notes: `Preferred date and time: ${datetime}`,
+          ext_id: `saloncentral-demo-${normalizedEmail}`,
+        }),
+        cache: "no-store",
+      });
+      if (!inbound.ok) console.error("Salon Central inbound lead error:", await inbound.text());
+    } catch (err) {
+      console.error("Salon Central inbound lead request failed:", err);
+    }
+  } else {
+    console.warn("Salon Central inbound lead integration is not configured for the website deployment.");
+  }
+
   // ── 1. Save to Google Sheets via Apps Script ───────────────
   try {
     await fetch(process.env.GOOGLE_SCRIPT_URL!, {

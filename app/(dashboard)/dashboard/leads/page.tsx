@@ -10,7 +10,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { ChevronLeft, ChevronRight, Megaphone, Plus, Search, Send, Trash2, UserPlus, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Megaphone, Pencil, Plus, Search, Send, Trash2, UserPlus, X } from "lucide-react";
 import PageTitle from "@/components/page-title";
 import { getStoredClients, saveClients, subscribeToStoredData } from "@/lib/storage";
 import { getSalonInvoices, revenueAmount, type SalonInvoice } from "@/lib/salon-invoices";
@@ -122,6 +122,7 @@ export default function LeadsPage() {
         <label style={{ display: "flex", alignItems: "center", gap: 7, flex: "1 1 260px", maxWidth: 420 }}><Search size={15} color="#9898b0" /><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search name, phone, campaign…" style={{ ...INP, flex: 1 }} /></label>
         <select value={sourceFilter} onChange={(e) => setSourceFilter(e.target.value)} style={{ ...INP, width: 150 }}><option value="all">All sources</option>{LEAD_SOURCES.map((source) => <option key={source}>{source}</option>)}</select>
         <button type="button" onClick={() => setView(view === "board" ? "list" : "board")} style={{ ...INP, width: 118, cursor: "pointer", fontWeight: 800 }}>{view === "board" ? "List view" : "Board view"}</button>
+        <Link href="/dashboard/account?section=leads" style={{ ...INP, width: "auto", display: "inline-flex", alignItems: "center", gap: 6, textDecoration: "none", fontWeight: 800, color: "#6d28d9", whiteSpace: "nowrap" }}><Pencil size={13} /> Edit pipeline tags</Link>
       </div>
 
       {/* Pipeline board */}

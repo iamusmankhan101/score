@@ -23,7 +23,15 @@ export async function POST(req: NextRequest) {
   if (limit.blocked) return NextResponse.json({ ok: false, error: "Too many enquiries. Please try again later." }, { status: 429, headers: corsHeaders });
 
   let body: Record<string, unknown>;
-  try { body = await req.json() as Record<string, unknown>; } catch { return NextResponse.json({ ok: false, error: "Invalid JSON." }, { status: 400, headers: corsHeaders }); }
+  try {
+    const contentType = req.headers.get("content-type") || "";
+    if (contentType.includes("application/x-www-form-urlencoded") || contentType.includes("multipart/form-data")) {
+      const form = await req.formData();
+      body = Object.fromEntries([...form.entries()].map(([key, value]) => [key, typeof value === "string" ? value : value.name]));
+    } else {
+      body = await req.json() as Record<string, unknown>;
+    }
+  } catch { return NextResponse.json({ ok: false, error: "Invalid form data." }, { status: 400, headers: corsHeaders }); }
   const salonId = text(body.salonId, 100);
   const key = text(req.headers.get("x-api-key") || req.headers.get("x-salon-lead-key") || body.websiteKey, 180);
   if (!salonId || !key) return NextResponse.json({ ok: false, error: "salonId and website key are required." }, { status: 400, headers: corsHeaders });
@@ -32,8 +40,8 @@ export async function POST(req: NextRequest) {
   const configured = (settings.leadIntegrations as { websiteKey?: unknown } | undefined)?.websiteKey;
   if (!configured || key !== String(configured)) return NextResponse.json({ ok: false, error: "Invalid website key." }, { status: 401, headers: corsHeaders });
 
-  const name = text(body.name, 120);
-  const phone = text(body.phone, 60);
+  const name = text(body.name || body.full_name || body.fullName, 120);
+  const phone = text(body.phone || body.mobile || body.telephone, 60);
   if (!name || !phone) return NextResponse.json({ ok: false, error: "Name and phone are required." }, { status: 400, headers: corsHeaders });
 
   const now = new Date().toISOString();
@@ -42,7 +50,7 @@ export async function POST(req: NextRequest) {
     name, phone, email: text(body.email, 180) || undefined,
     source: text(body.source, 40) || "Website", campaign: text(body.campaign, 160) || undefined,
     referrer: text(body.referrer, 240) || undefined, interest: text(body.interest, 180) || undefined,
-    notes: text(body.notes, 1000) || undefined, stage: "new", createdAt: now, updatedAt: now,
+    notes: text(body.notes || body.message || body.comments, 1000) || undefined, stage: "new", createdAt: now, updatedAt: now,
   };
   const keyName = `${salonId}_leads`;
   const existing = await readJson<Record<string, unknown>[]>(keyName, []);
