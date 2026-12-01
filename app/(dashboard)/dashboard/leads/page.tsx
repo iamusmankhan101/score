@@ -49,6 +49,8 @@ export default function LeadsPage() {
   const [query, setQuery] = useState("");
   const [sourceFilter, setSourceFilter] = useState("all");
   const [view, setView] = useState<"board" | "list">("board");
+  const [draggingId, setDraggingId] = useState<string | null>(null);
+  const [dragOverStage, setDragOverStage] = useState<string | null>(null);
 
   useEffect(() => {
     const load = () => {
@@ -62,6 +64,10 @@ export default function LeadsPage() {
   }, []);
 
   const save = (lead: Lead) => setLeads(upsertRecord(getLeads, saveLeads, { ...lead, updatedAt: new Date().toISOString() }));
+  const moveToStage = (lead: Lead, stage: LeadStage) => {
+    if (lead.stage !== stage) save({ ...lead, stage });
+    setDraggingId(null); setDragOverStage(null);
+  };
   const move = (lead: Lead, dir: 1 | -1) => {
     const order = LEAD_STAGES.filter((s) => s.id !== "lost");
     const i = order.findIndex((s) => s.id === lead.stage);
@@ -146,14 +152,14 @@ export default function LeadsPage() {
         {stages.map((stage) => {
           const col = visibleLeads.filter((l) => l.stage === stage.id).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
           return (
-            <div key={stage.id} style={{ flex: "0 0 250px", background: "#fafafd", border: "1px solid #ececf4", borderRadius: 14, padding: 12 }}>
+            <div key={stage.id} onDragOver={(event) => { event.preventDefault(); setDragOverStage(stage.id); }} onDragLeave={() => setDragOverStage(null)} onDrop={(event) => { event.preventDefault(); const lead = leads.find((item) => item.id === draggingId); if (lead) moveToStage(lead, stage.id as LeadStage); }} style={{ flex: "0 0 250px", background: dragOverStage === stage.id ? "#f3edff" : "#fafafd", border: `1px solid ${dragOverStage === stage.id ? "#a78bfa" : "#ececf4"}`, borderRadius: 14, padding: 12, transition: "background .15s, border-color .15s" }}>
               <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 12, paddingBottom: 9, borderBottom: "1px solid #ececf4" }}>
                 <span style={{ width: 8, height: 8, borderRadius: 4, background: STAGE_COLOR[stage.id] }} />
                 <span style={{ fontSize: 12.5, fontWeight: 900, color: "#1a1a2e", flex: 1 }}>{stage.label}</span>
                 <span style={{ fontSize: 11.5, fontWeight: 800, color: "#9898b0" }}>{col.length}</span>
               </div>
               {col.map((lead) => (
-                <div key={lead.id} style={{ background: "#fff", border: "1px solid #ececf4", borderRadius: 10, padding: "11px 10px", marginBottom: 8, boxShadow: "0 3px 10px rgba(35,23,68,.035)" }}>
+                <div key={lead.id} draggable onDragStart={() => setDraggingId(lead.id)} onDragEnd={() => { setDraggingId(null); setDragOverStage(null); }} style={{ background: "#fff", border: "1px solid #ececf4", borderRadius: 10, padding: "11px 10px", marginBottom: 8, boxShadow: "0 3px 10px rgba(35,23,68,.035)", opacity: draggingId === lead.id ? .55 : 1, cursor: "grab" }}>
                   <button type="button" onClick={() => setEditing(lead)} style={{ border: "none", background: "none", padding: 0, textAlign: "left", cursor: "pointer", width: "100%" }}>
                     <div style={{ fontSize: 13, fontWeight: 800, color: "#1a1a2e" }}>{lead.name}</div>
                     <div style={{ fontSize: 11, color: "#8a8aa3" }}>{lead.source}{lead.interest ? ` · ${lead.interest}` : ""}{lead.value ? ` · ${fmt(lead.value)}` : ""}</div>
@@ -179,6 +185,9 @@ export default function LeadsPage() {
                       </button>
                     )}
                   </div>
+                  <select aria-label={`Move ${lead.name} to stage`} value={lead.stage} onChange={(event) => moveToStage(lead, event.target.value as LeadStage)} style={{ width: "100%", marginTop: 8, padding: "5px 7px", border: "1px solid #ececf4", borderRadius: 7, color: "#6d28d9", background: "#faf8ff", fontSize: 10.5, fontWeight: 800 }}>
+                    {getLeadStages().map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
+                  </select>
                 </div>
               ))}
               {col.length === 0 && <div style={{ padding: "22px 8px", textAlign: "center", color: "#aaa6bd", fontSize: 11 }}>No leads here yet</div>}
