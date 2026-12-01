@@ -30,7 +30,8 @@ const guides = [
 function Visual({ kind }: { kind: string }) {
   if (kind === "calendar") return <Image src="/calendar-hero.png" alt="Salon Central calendar and online booking preview" width={2856} height={1610} className={styles.asset} />;
   if (kind === "dashboard") return <DashboardMockup />;
-  return <div className={`${styles.appShot} ${styles[kind]}`}><div className={styles.shotTop}><span>Salon Central</span><span>● Live</span></div><div className={styles.shotTitle}>{kind === "leads" ? "Leads & Pipeline" : kind === "messages" ? "WhatsApp Automations" : kind === "revenue" ? "Revenue overview" : kind === "staff" ? "Team performance" : kind === "inventory" ? "Inventory" : kind === "payroll" ? "Payouts" : kind === "loyalty" ? "Loyalty rewards" : "Virtual Try-On"}</div><div className={styles.shotRows}><i /><i /><i /><i /></div><div className={styles.shotChart}><b /><b /><b /><b /><b /></div></div>;
+  const titles: Record<string, string> = { leads: "Leads & Pipeline", messages: "WhatsApp Automations", clients: "Client profiles", revenue: "Revenue overview", staff: "Team performance", inventory: "Inventory", payroll: "Payouts", loyalty: "Loyalty rewards", tryon: "Virtual Try-On" };
+  return <div className={`${styles.appShot} ${styles[kind]}`}><div className={styles.shotTop}><span>Salon Central</span><span>● Live</span></div><div className={styles.shotTitle}>{titles[kind] || "Salon Central"}</div><div className={styles.shotRows}><i /><i /><i /><i /></div><div className={styles.shotChart}><b /><b /><b /><b /><b /></div></div>;
 }
 
 export default function GuidesPage() {

@@ -8,9 +8,6 @@ import DemoModal from "./DemoModal";
 
 const CONTACT_SALES_URL = "https://wa.me/+923029646928?text=Hi%2C%20I%27m%20interested%20in%20a%20Salon%20Central%20plan.";
 
-// Pointly is the sibling POS product, with its own site.
-const POINTLY_URL = "https://pointlypos.site/";
-
 const featureLinks = [
   { label: "Appointment Scheduling", desc: "Calendar, bookings & reminders", href: "/features/appointment-scheduling", Icon: CalendarDays },
   { label: "Point of Sale (POS)",    desc: "Checkout, payments & invoices",   href: "/features/pos",                     Icon: ShoppingCart },
@@ -162,20 +159,6 @@ export default function Navbar({ forceSolid = false, dark = false }: { forceSoli
             </li>
           ))}
 
-          {/* Pointly — a separate product, so it sits past a divider rather
-              than reading as one more Salon Central page. */}
-          <li className={styles.pointlyItem}>
-            <span className={styles.pointlyDivider} aria-hidden="true" />
-            <a
-              href={POINTLY_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              className={styles.pointlyLink}
-              aria-label="Pointly — point of sale for every kind of business"
-            >
-              <span className={styles.pointlyMark} aria-hidden="true" />
-            </a>
-          </li>
         </ul>
 
         <div className={styles.cta}>
@@ -256,20 +239,6 @@ export default function Navbar({ forceSolid = false, dark = false }: { forceSoli
             </li>
           ))}
 
-          {/* Pointly (mobile) — the drawer is always light, so the mark keeps
-              its ink fill. */}
-          <li>
-            <a
-              href={POINTLY_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              className={styles.pointlyDrawerLink}
-              onClick={() => setOpen(false)}
-              aria-label="Pointly — point of sale for every kind of business"
-            >
-              <span className={styles.pointlyMark} aria-hidden="true" />
-            </a>
-          </li>
         </ul>
         <div className={styles.drawerCta}>
           <button type="button" className="btn btn-primary" style={{ width: "100%", justifyContent: "center" }} onClick={() => { setOpen(false); setDemoOpen(true); }}>Book a Demo</button>
