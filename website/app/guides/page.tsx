@@ -38,7 +38,7 @@ function Visual({ kind }: { kind: string }) {
 
 export default function GuidesPage() {
   const schema = webPageJsonLd({ name: "Salon Central How-to Guides", description: "Step-by-step guides for every Salon Central feature.", path: "/guides" });
-  return <><Navbar dark /><main className={styles.page}>
+  return <><Navbar /><main className={styles.page}>
     <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(schema) }} />
     <header className={styles.hero}>
       <div><p className={styles.eyebrow}>SALON CENTRAL ACADEMY</p><h1>How to run your salon<br /><em>one feature at a time.</em></h1><p className={styles.heroText}>Practical guides for bookings, payments, leads, staff, inventory, payroll, loyalty, and every workflow inside Salon Central.</p><Link href="/#features" className={styles.backLink}>Explore all features →</Link></div>
