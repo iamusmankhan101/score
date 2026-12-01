@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
-import { Banknote, Bot, Check, ChevronLeft, ChevronRight, Clock, Copy, ImageIcon, KeyRound, Lock, LogOut, MapPin, Plus, Save, Shield, Smartphone, Store, Trash2, User, UserCog, Wand2 } from "lucide-react";
+import { Banknote, Bot, Check, ChevronLeft, ChevronRight, Clock, Copy, ImageIcon, KeyRound, Lock, LogOut, MapPin, Plus, Save, Shield, Smartphone, Store, Trash2, User, UserCog, Wand2, Megaphone } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { AuthUser, getCurrentUser, signOut, updateCurrentPassword, updateCurrentUser } from "@/lib/auth";
 import TwoStepSignIn from "@/components/two-step-sign-in";
@@ -20,8 +20,9 @@ import { businessType } from "@/lib/clinic";
 import { getCurrentPlan } from "@/lib/plan-limits";
 import { PASSWORD_HINT, validatePasswordStrength } from "@/lib/password-policy";
 import { whatsAppConnected } from "@/lib/whatsapp-scheduler";
+import LeadIntegrationsSection from "@/components/lead-integrations-section";
 
-type SectionId = "profile" | "salon" | "hours" | "roles" | "security" | "whatsapp" | "mcp" | "decidr" | "tryon";
+type SectionId = "profile" | "salon" | "hours" | "roles" | "security" | "whatsapp" | "leads" | "mcp" | "decidr" | "tryon";
 
 interface SalonSettings {
   /** "clinic" turns on aesthetic-clinic mode (lib/clinic.ts); unset is a salon. */
@@ -61,6 +62,7 @@ const BASE_SECTIONS: { id: SectionId; label: string; icon: React.ElementType }[]
   { id: "roles",    label: "Roles & Permissions", icon: UserCog },
   { id: "security", label: "Security",        icon: Shield },
   { id: "whatsapp", label: "WhatsApp",        icon: Smartphone },
+  { id: "leads",    label: "Lead Integrations", icon: Megaphone },
   { id: "mcp",      label: "AI Assistant",     icon: KeyRound },
 ];
 
@@ -2572,6 +2574,7 @@ function SectionContent({ active }: { active: SectionId }) {
   if (active === "hours")    return <BusinessHours />;
   if (active === "roles")    return <RolesPermissionsSection />;
   if (active === "security") return <Security />;
+  if (active === "leads")    return <LeadIntegrationsSection />;
   if (active === "mcp")      return <McpConnectionSection />;
   if (active === "decidr")   return <DecidrLoyaltySection />;
   if (active === "tryon")    return <VirtualTryOnSection />;

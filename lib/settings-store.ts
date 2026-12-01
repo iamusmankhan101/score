@@ -45,6 +45,13 @@ const defaults = {
     websiteKey: "",
     facebook: { pageId: "", appSecret: "", pageToken: "", verifyToken: "" },
   },
+  leadPipeline: {
+    stages: [
+      { id: "new", label: "New Lead" }, { id: "contacted", label: "Contacted" },
+      { id: "consultation", label: "Consultation" }, { id: "treatment", label: "Treatment" },
+      { id: "package", label: "Package" }, { id: "followup", label: "Follow-up" }, { id: "lost", label: "Lost" },
+    ],
+  },
   locations: {
     activeLocationId: "main",
     items: [
@@ -312,6 +319,11 @@ function load() {
         ...dynamicDefaults.leadIntegrations,
         ...saved.leadIntegrations,
         facebook: { ...dynamicDefaults.leadIntegrations.facebook, ...saved.leadIntegrations?.facebook },
+      },
+      leadPipeline: {
+        ...dynamicDefaults.leadPipeline,
+        ...saved.leadPipeline,
+        stages: Array.isArray(saved.leadPipeline?.stages) ? saved.leadPipeline.stages : dynamicDefaults.leadPipeline.stages,
       },
       payments: {
         ...dynamicDefaults.payments,

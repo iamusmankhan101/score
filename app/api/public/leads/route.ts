@@ -4,7 +4,7 @@ import { backupExistingSalonData } from "@/lib/data-backup";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
 
 const MAX = 240;
-const corsHeaders = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "POST, OPTIONS", "Access-Control-Allow-Headers": "Content-Type, x-salon-lead-key" };
+const corsHeaders = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "POST, OPTIONS", "Access-Control-Allow-Headers": "Content-Type, x-api-key, x-salon-lead-key" };
 
 function text(value: unknown, max = MAX): string {
   return String(value ?? "").trim().slice(0, max);
@@ -25,7 +25,7 @@ export async function POST(req: NextRequest) {
   let body: Record<string, unknown>;
   try { body = await req.json() as Record<string, unknown>; } catch { return NextResponse.json({ ok: false, error: "Invalid JSON." }, { status: 400, headers: corsHeaders }); }
   const salonId = text(body.salonId, 100);
-  const key = text(req.headers.get("x-salon-lead-key") || body.websiteKey, 180);
+  const key = text(req.headers.get("x-api-key") || req.headers.get("x-salon-lead-key") || body.websiteKey, 180);
   if (!salonId || !key) return NextResponse.json({ ok: false, error: "salonId and website key are required." }, { status: 400, headers: corsHeaders });
 
   const settings = await readJson<Record<string, unknown>>(`${salonId}_settings`, {});
@@ -46,6 +46,12 @@ export async function POST(req: NextRequest) {
   };
   const keyName = `${salonId}_leads`;
   const existing = await readJson<Record<string, unknown>[]>(keyName, []);
+  const externalId = text(body.ext_id || body.externalId, 180);
+  if (externalId) {
+    const duplicate = existing.find((item) => String(item.externalId || item.ext_id || "") === externalId);
+    if (duplicate) return NextResponse.json({ ok: true, id: duplicate.id, duplicate: true }, { headers: corsHeaders });
+  }
+  (lead as Record<string, unknown>).externalId = externalId || undefined;
   await backupExistingSalonData(keyName, salonId);
   await db.execute({ sql: "INSERT OR REPLACE INTO salon_data (entity, data, updated_at) VALUES (?, ?, ?)", args: [keyName, JSON.stringify([lead, ...existing]), now] });
   return NextResponse.json({ ok: true, id: lead.id }, { headers: corsHeaders });

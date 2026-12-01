@@ -224,6 +224,13 @@ export const LEAD_STAGES = [
 ] as const;
 export type LeadStage = typeof LEAD_STAGES[number]["id"];
 
+/** Default IDs stay fixed; owners may rename the labels in Account settings. */
+export function getLeadStages() {
+  const configured = (settingsStore as unknown as { leadPipeline?: { stages?: Array<{ id?: string; label?: string }> } }).leadPipeline?.stages;
+  const labels = new Map((Array.isArray(configured) ? configured : []).map((stage) => [stage.id, stage.label]));
+  return LEAD_STAGES.map((stage) => ({ ...stage, label: labels.get(stage.id) || stage.label }));
+}
+
 export const LEAD_SOURCES = ["Instagram", "Facebook", "WhatsApp", "Website", "Walk-in", "Referral", "Google", "TikTok", "Other"] as const;
 
 export interface Lead {
