@@ -39,6 +39,12 @@ const defaults = {
   seasonalOffers: [] as SeasonalOffer[],
   // Fine reasons and after-hours pay (lib/staff-rules.ts), used by Payouts.
   staffRules: structuredClone(DEFAULT_STAFF_RULES) as StaffRules,
+  // Lead capture integrations. Secrets are only used by the public webhook
+  // routes; the dashboard exposes masked/configuration-safe values.
+  leadIntegrations: {
+    websiteKey: "",
+    facebook: { pageId: "", appSecret: "", pageToken: "", verifyToken: "" },
+  },
   locations: {
     activeLocationId: "main",
     items: [
@@ -302,6 +308,11 @@ function load() {
       printer:  { ...dynamicDefaults.printer,  ...saved.printer  },
       seasonalOffers: Array.isArray(saved.seasonalOffers) ? saved.seasonalOffers as SeasonalOffer[] : [],
       staffRules: resolveStaffRules(saved.staffRules),
+      leadIntegrations: {
+        ...dynamicDefaults.leadIntegrations,
+        ...saved.leadIntegrations,
+        facebook: { ...dynamicDefaults.leadIntegrations.facebook, ...saved.leadIntegrations?.facebook },
+      },
       payments: {
         ...dynamicDefaults.payments,
         ...saved.payments,

@@ -230,12 +230,26 @@ export interface Lead {
   id: string;
   name: string;
   phone: string;
+  email?: string;
   source: string;
+  campaign?: string;
+  campaignId?: string;
+  adset?: string;
+  ad?: string;
+  formId?: string;
+  referrer?: string;
+  city?: string;
+  score?: number;
+  assignedStaffId?: string;
+  assignedStaffName?: string;
+  nextFollowUpAt?: string;
   interest?: string;
   stage: LeadStage;
   /** Expected value (PKR), for the pipeline total. */
   value?: number;
   notes?: string;
+  /** Extra answers captured by a website or Meta lead form. */
+  customFields?: Record<string, string>;
   /** Set once converted: the patient record it became. */
   clientId?: string;
   /** For referral leads: the patient who referred them. */

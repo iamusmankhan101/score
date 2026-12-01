@@ -10,7 +10,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { ChevronLeft, ChevronRight, Megaphone, Plus, Send, Trash2, UserPlus, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Copy, Megaphone, Plus, Search, Send, Settings2, Trash2, UserPlus, X } from "lucide-react";
 import PageTitle from "@/components/page-title";
 import { getStoredClients, saveClients, subscribeToStoredData } from "@/lib/storage";
 import { getSalonInvoices, revenueAmount, type SalonInvoice } from "@/lib/salon-invoices";
@@ -22,6 +22,8 @@ import {
 } from "@/lib/clinic";
 import type { Client } from "@/lib/types";
 import { newClientId } from "@/lib/ids";
+import { getCurrentUser } from "@/lib/auth";
+import { saveSettings, settingsStore } from "@/lib/settings-store";
 
 const INP: React.CSSProperties = { width: "100%", boxSizing: "border-box", padding: "9px 11px", borderRadius: 9, border: "1px solid #e4e4ee", fontSize: 13, color: "#1a1a2e", outline: "none", background: "#fff" };
 const STAGE_COLOR: Record<LeadStage, string> = {
@@ -43,9 +45,19 @@ export default function LeadsPage() {
   const [consultations, setConsultations] = useState<Consultation[]>([]);
   const [editing, setEditing] = useState<Lead | null>(null);
   const [showLost, setShowLost] = useState(false);
+  const [query, setQuery] = useState("");
+  const [sourceFilter, setSourceFilter] = useState("all");
+  const [view, setView] = useState<"board" | "list">("board");
+  const [showIntegrations, setShowIntegrations] = useState(false);
+  const [websiteKey, setWebsiteKey] = useState("");
+  const [facebook, setFacebook] = useState({ pageId: "", appSecret: "", pageToken: "", verifyToken: "" });
 
   useEffect(() => {
-    const load = () => { setLeads(getLeads()); setClients(getStoredClients()); setInvoices(getSalonInvoices()); setConsultations(getConsultations()); };
+    const load = () => {
+      setLeads(getLeads()); setClients(getStoredClients()); setInvoices(getSalonInvoices()); setConsultations(getConsultations());
+      const integrations = (settingsStore as unknown as { leadIntegrations?: { websiteKey?: string; facebook?: typeof facebook } }).leadIntegrations;
+      setWebsiteKey(integrations?.websiteKey || ""); setFacebook({ ...facebook, ...(integrations?.facebook || {}) });
+    };
     load();
     return subscribeToStoredData(load);
   }, []);
@@ -95,6 +107,16 @@ export default function LeadsPage() {
   const pipelineValue = open.reduce((sum, l) => sum + (l.value || 0), 0);
   const stages = LEAD_STAGES.filter((s) => showLost || s.id !== "lost");
   const clientName = (id?: string) => clients.find((c) => c.id === id)?.name;
+  const visibleLeads = leads.filter((lead) => {
+    const haystack = [lead.name, lead.phone, lead.email, lead.campaign, lead.interest, lead.city].filter(Boolean).join(" ").toLowerCase();
+    return (!query || haystack.includes(query.toLowerCase())) && (sourceFilter === "all" || lead.source === sourceFilter);
+  });
+
+  function saveIntegrations() {
+    (settingsStore as unknown as { leadIntegrations: unknown }).leadIntegrations = { websiteKey, facebook };
+    void saveSettings();
+    setShowIntegrations(false);
+  }
 
   return (
     <div className="dash-page dashboard-polish" style={{ minHeight: "100vh", background: "#fff", padding: "28px 32px 48px", display: "flex", flexDirection: "column", gap: 20 }}>
@@ -107,10 +129,19 @@ export default function LeadsPage() {
           </button>
         } />
 
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+        <label style={{ display: "flex", alignItems: "center", gap: 7, flex: "1 1 260px", maxWidth: 420 }}><Search size={15} color="#9898b0" /><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search name, phone, campaign…" style={{ ...INP, flex: 1 }} /></label>
+        <select value={sourceFilter} onChange={(e) => setSourceFilter(e.target.value)} style={{ ...INP, width: 150 }}><option value="all">All sources</option>{LEAD_SOURCES.map((source) => <option key={source}>{source}</option>)}</select>
+        <button type="button" onClick={() => setView(view === "board" ? "list" : "board")} style={{ ...INP, width: 118, cursor: "pointer", fontWeight: 800 }}>{view === "board" ? "List view" : "Board view"}</button>
+        <button type="button" onClick={() => setShowIntegrations(!showIntegrations)} style={{ ...INP, width: 145, cursor: "pointer", fontWeight: 800, display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 6 }}><Settings2 size={14} /> Integrations</button>
+      </div>
+
+      {showIntegrations && <IntegrationPanel websiteKey={websiteKey} facebook={facebook} setWebsiteKey={setWebsiteKey} setFacebook={setFacebook} onSave={saveIntegrations} />}
+
       {/* Pipeline board */}
-      <div style={{ display: "flex", gap: 12, overflowX: "auto", paddingBottom: 6 }}>
+      {view === "board" ? <div style={{ display: "flex", gap: 12, overflowX: "auto", paddingBottom: 6 }}>
         {stages.map((stage) => {
-          const col = leads.filter((l) => l.stage === stage.id).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+          const col = visibleLeads.filter((l) => l.stage === stage.id).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
           return (
             <div key={stage.id} style={{ flex: "0 0 230px", background: "#fafafd", border: "1px solid #ececf4", borderRadius: 14, padding: 10 }}>
               <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 10 }}>
@@ -150,7 +181,7 @@ export default function LeadsPage() {
             </div>
           );
         })}
-      </div>
+      </div> : <LeadList leads={visibleLeads} onEdit={setEditing} />}
       <label style={{ fontSize: 12, color: "#6b6b8a", display: "flex", gap: 6, alignItems: "center" }}>
         <input type="checkbox" checked={showLost} onChange={(e) => setShowLost(e.target.checked)} /> Show lost leads
       </label>
@@ -208,9 +239,12 @@ function LeadForm({ initial, clients, onClose, onSave, onDelete }: {
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
           <label style={{ gridColumn: "1 / -1" }}><Lbl>Name</Lbl><input value={l.name} onChange={(e) => setL({ ...l, name: e.target.value })} style={INP} /></label>
           <label><Lbl>Phone</Lbl><input value={l.phone} onChange={(e) => setL({ ...l, phone: e.target.value })} inputMode="tel" style={INP} /></label>
+          <label><Lbl>Email</Lbl><input type="email" value={l.email ?? ""} onChange={(e) => setL({ ...l, email: e.target.value })} style={INP} /></label>
           <label><Lbl>Source</Lbl>
             <select value={l.source} onChange={(e) => setL({ ...l, source: e.target.value })} style={INP}>{LEAD_SOURCES.map((s) => <option key={s}>{s}</option>)}</select></label>
           <label><Lbl>Interested in</Lbl><input value={l.interest ?? ""} placeholder="e.g. Botox" onChange={(e) => setL({ ...l, interest: e.target.value })} style={INP} /></label>
+          <label><Lbl>Campaign / referrer</Lbl><input value={l.campaign ?? ""} onChange={(e) => setL({ ...l, campaign: e.target.value })} style={INP} /></label>
+          <label><Lbl>Next follow-up</Lbl><input type="datetime-local" value={l.nextFollowUpAt ?? ""} onChange={(e) => setL({ ...l, nextFollowUpAt: e.target.value })} style={INP} /></label>
           <label><Lbl>Expected value (PKR)</Lbl><input type="number" min={0} value={l.value ?? ""} onChange={(e) => setL({ ...l, value: Number(e.target.value) || undefined })} style={INP} /></label>
           <label><Lbl>Stage</Lbl>
             <select value={l.stage} onChange={(e) => setL({ ...l, stage: e.target.value as LeadStage })} style={INP}>{LEAD_STAGES.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}</select></label>
@@ -236,6 +270,42 @@ function LeadForm({ initial, clients, onClose, onSave, onDelete }: {
       </div>
     </div>
   );
+}
+
+function LeadList({ leads, onEdit }: { leads: Lead[]; onEdit: (lead: Lead) => void }) {
+  return <div style={{ overflowX: "auto", border: "1px solid #ececf4", borderRadius: 14 }}>
+    <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
+      <thead><tr style={{ textAlign: "left", color: "#9898b0", fontSize: 10.5, textTransform: "uppercase" }}>{["Lead", "Source / campaign", "Stage", "Follow-up", "Score"].map((h) => <th key={h} style={{ padding: "11px 12px", borderBottom: "1px solid #ececf4" }}>{h}</th>)}</tr></thead>
+      <tbody>{leads.map((lead) => <tr key={lead.id} onClick={() => onEdit(lead)} style={{ cursor: "pointer" }}>
+        <td style={{ padding: "11px 12px", borderBottom: "1px solid #f4f4f8" }}><strong>{lead.name}</strong><div style={{ color: "#9898b0", fontSize: 11 }}>{lead.phone}{lead.email ? ` · ${lead.email}` : ""}</div></td>
+        <td style={{ padding: "11px 12px", borderBottom: "1px solid #f4f4f8" }}>{lead.source}{lead.campaign ? <div style={{ color: "#9898b0", fontSize: 11 }}>{lead.campaign}</div> : null}</td>
+        <td style={{ padding: "11px 12px", borderBottom: "1px solid #f4f4f8" }}>{LEAD_STAGES.find((stage) => stage.id === lead.stage)?.label ?? lead.stage}</td>
+        <td style={{ padding: "11px 12px", borderBottom: "1px solid #f4f4f8" }}>{lead.nextFollowUpAt ? new Date(lead.nextFollowUpAt).toLocaleString("en-PK", { dateStyle: "medium", timeStyle: "short" }) : "—"}</td>
+        <td style={{ padding: "11px 12px", borderBottom: "1px solid #f4f4f8", fontWeight: 800 }}>{lead.score ?? "—"}</td>
+      </tr>)}</tbody>
+    </table>
+    {leads.length === 0 && <div style={{ padding: 24, color: "#9898b0", textAlign: "center" }}>No leads match this filter.</div>}
+  </div>;
+}
+
+function IntegrationPanel({ websiteKey, facebook, setWebsiteKey, setFacebook, onSave }: {
+  websiteKey: string; facebook: { pageId: string; appSecret: string; pageToken: string; verifyToken: string };
+  setWebsiteKey: (value: string) => void; setFacebook: (value: { pageId: string; appSecret: string; pageToken: string; verifyToken: string }) => void; onSave: () => void;
+}) {
+  const salonId = getCurrentUser()?.id || "YOUR_SALON_ID";
+  const issueKey = () => setWebsiteKey(typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID().replaceAll("-", "") : `sc_${Date.now()}_${Math.random().toString(36).slice(2)}`);
+  return <section style={{ border: "1px solid #ddd6fe", background: "#faf8ff", borderRadius: 14, padding: 16 }}>
+    <div style={{ fontSize: 14, fontWeight: 900, color: "#1a1a2e", marginBottom: 5 }}>Lead capture integrations</div>
+    <div style={{ fontSize: 12, color: "#777792", marginBottom: 14 }}>Website enquiries and Facebook Lead Ads will arrive in the New Lead column with source and campaign attribution.</div>
+    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(220px,1fr))", gap: 10 }}>
+      <div><Lbl>Website key</Lbl><div style={{ display: "flex", gap: 6 }}><input value={websiteKey} readOnly placeholder="Generate a key" style={INP} /><button type="button" onClick={() => { if (!websiteKey) issueKey(); else void navigator.clipboard?.writeText(websiteKey); }} style={{ ...INP, width: 44, cursor: "pointer", display: "grid", placeItems: "center" }} title={websiteKey ? "Copy key" : "Generate key"}>{websiteKey ? <Copy size={14} /> : <Plus size={14} />}</button></div><div style={{ fontSize: 10.5, color: "#9898b0", marginTop: 5 }}>POST to <code>/api/public/leads</code> with <code>salonId</code> and <code>x-salon-lead-key</code>.</div></div>
+      <div><Lbl>Facebook page ID</Lbl><input value={facebook.pageId} onChange={(e) => setFacebook({ ...facebook, pageId: e.target.value })} style={INP} /><div style={{ fontSize: 10.5, color: "#9898b0", marginTop: 5 }}>Webhook URL: <code>/api/webhooks/facebook</code></div></div>
+      <label><Lbl>Facebook verify token</Lbl><input value={facebook.verifyToken} onChange={(e) => setFacebook({ ...facebook, verifyToken: e.target.value })} style={INP} /></label>
+      <label><Lbl>Facebook app secret</Lbl><input type="password" value={facebook.appSecret} onChange={(e) => setFacebook({ ...facebook, appSecret: e.target.value })} style={INP} /></label>
+      <label><Lbl>Facebook page access token</Lbl><input type="password" value={facebook.pageToken} onChange={(e) => setFacebook({ ...facebook, pageToken: e.target.value })} style={INP} /></label>
+    </div>
+    <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 14 }}><button type="button" onClick={onSave} style={{ padding: "9px 15px", border: 0, borderRadius: 9, background: "#7C3AED", color: "#fff", fontWeight: 800, cursor: "pointer" }}>Save integrations</button><span style={{ fontSize: 11, color: "#9898b0" }}>Salon ID: <code>{salonId}</code></span></div>
+  </section>;
 }
 
 function Lbl({ children }: { children: React.ReactNode }) {
