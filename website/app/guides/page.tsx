@@ -36,6 +36,14 @@ function Visual({ kind }: { kind: string }) {
   return <div className={`${styles.appShot} ${styles[kind]}`}><div className={styles.shotTop}><span>Salon Central</span><span>● Live</span></div><div className={styles.shotTitle}>{titles[kind] || "Salon Central"}</div><div className={styles.shotRows}><i /><i /><i /><i /></div><div className={styles.shotChart}><b /><b /><b /><b /><b /></div></div>;
 }
 
+function StepScreenshot({ kind, index, title }: { kind: string; index: number; title: string }) {
+  const screenTitles: Record<string, string> = { dashboard: "Dashboard", calendar: "Calendar", leads: "Leads & Pipeline", messages: "WhatsApp", clients: "Clients", revenue: "Revenue", staff: "Staff", inventory: "Inventory", payroll: "Payouts", loyalty: "Loyalty", tryon: "Virtual Try-On" };
+  return <div className={styles.stepScreenshot} role="img" aria-label={`Screenshot for step ${index + 1}: ${title}`}>
+    <div className={styles.browserBar}><i /><i /><i /><span>app.saloncentral.pk</span></div>
+    <div className={styles.screenBody}><aside><b>Salon<br />Central</b><small>Dashboard</small><small className={styles.activeNav}>{screenTitles[kind] || "Salon Central"}</small><small>Clients</small><small>Reports</small></aside><div className={styles.screenPanel}><div className={styles.screenHeader}><strong>{screenTitles[kind] || "Salon Central"}</strong><em>Step {index + 1}</em></div><p>{title}</p><div className={styles.screenLines}><i /><i /><i /></div><div className={styles.screenButton}>Continue →</div></div></div>
+  </div>;
+}
+
 export default function GuidesPage() {
   const schema = webPageJsonLd({ name: "Salon Central How-to Guides", description: "Step-by-step guides for every Salon Central feature.", path: "/guides" });
   return <><Navbar /><main className={styles.page}>
@@ -44,7 +52,7 @@ export default function GuidesPage() {
       <div><p className={styles.eyebrow}>SALON CENTRAL ACADEMY</p><h1>How to run your salon<br /><em>one feature at a time.</em></h1><p className={styles.heroText}>Practical guides for bookings, payments, leads, staff, inventory, payroll, loyalty, and every workflow inside Salon Central.</p><Link href="/#features" className={styles.backLink}>Explore all features →</Link></div>
       <div className={styles.videoCard}><video controls preload="metadata" poster="/og-image.jpg" className={styles.video}><source src="/salon central demo.mp4" type="video/mp4" />Your browser does not support video playback.</video><span>Watch the product tour</span></div>
     </header>
-    <section className={styles.guideGrid} aria-label="Feature how-to guides">{guides.map((guide, index) => <article className={styles.guide} key={guide.title}><div className={styles.guideVisual}><span className={styles.number}>{String(index + 1).padStart(2, "0")}</span><Visual kind={guide.visual} /></div><div className={styles.guideContent}><p className={styles.kicker}>{guide.kicker}</p><h2>{guide.title}</h2><p className={styles.body}>{guide.body}</p><details><summary>Open step-by-step guide</summary><ol>{guide.steps.map((step) => <li key={step}>{step}</li>)}</ol></details></div></article>)}</section>
+    <section className={styles.guideGrid} aria-label="Feature how-to guides">{guides.map((guide, index) => <article className={styles.guide} key={guide.title}><div className={styles.guideVisual}><span className={styles.number}>{String(index + 1).padStart(2, "0")}</span><Visual kind={guide.visual} /></div><div className={styles.guideContent}><p className={styles.kicker}>{guide.kicker}</p><h2>{guide.title}</h2><p className={styles.body}>{guide.body}</p><details open><summary>Step-by-step guide</summary><ol className={styles.stepList}>{guide.steps.map((step, stepIndex) => <li className={styles.step} key={step}><div className={styles.stepCopy}><span className={styles.stepNumber}>{String(stepIndex + 1).padStart(2, "0")}</span><p>{step}</p></div><StepScreenshot kind={guide.visual} index={stepIndex} title={step} /></li>)}</ol></details></div></article>)}</section>
     <section className={styles.bottomCta}><p className={styles.eyebrow}>READY TO TRY IT?</p><h2>See your salon workflow in action.</h2><Link href="/#demo" className={styles.cta}>Book a free demo →</Link></section>
   </main><Footer /></>;
 }
