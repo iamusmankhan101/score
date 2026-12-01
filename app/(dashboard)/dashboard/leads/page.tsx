@@ -10,7 +10,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { ChevronLeft, ChevronRight, Megaphone, Pencil, Plus, Search, Send, Trash2, UserPlus, X } from "lucide-react";
+import { BarChart3, ChevronLeft, ChevronRight, Clock3, Megaphone, Pencil, Plus, Search, Send, Trash2, UserCheck, UserPlus, X } from "lucide-react";
 import PageTitle from "@/components/page-title";
 import { getStoredClients, saveClients, subscribeToStoredData } from "@/lib/storage";
 import { getSalonInvoices, revenueAmount, type SalonInvoice } from "@/lib/salon-invoices";
@@ -104,6 +104,9 @@ export default function LeadsPage() {
 
   const open = leads.filter((l) => l.stage !== "lost");
   const pipelineValue = open.reduce((sum, l) => sum + (l.value || 0), 0);
+  const newLeads = leads.filter((l) => l.stage === "new").length;
+  const converted = leads.filter((l) => l.clientId).length;
+  const followUps = leads.filter((l) => l.nextFollowUpAt && new Date(l.nextFollowUpAt).getTime() <= Date.now() + 7 * 86400000 && l.stage !== "lost").length;
   const stages = getLeadStages().filter((s) => showLost || s.id !== "lost");
   const clientName = (id?: string) => clients.find((c) => c.id === id)?.name;
   const visibleLeads = leads.filter((lead) => {
@@ -122,26 +125,35 @@ export default function LeadsPage() {
           </button>
         } />
 
-      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-        <label style={{ display: "flex", alignItems: "center", gap: 7, flex: "1 1 260px", maxWidth: 420 }}><Search size={15} color="#9898b0" /><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search name, phone, campaign…" style={{ ...INP, flex: 1 }} /></label>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 12 }}>
+        {[
+          { label: "Open leads", value: open.length, note: "Active pipeline", icon: <Megaphone size={16} />, color: "#7c3aed" },
+          { label: "New enquiries", value: newLeads, note: "Need first contact", icon: <BarChart3 size={16} />, color: "#0284c7" },
+          { label: "Follow-ups", value: followUps, note: "Due in 7 days", icon: <Clock3 size={16} />, color: "#d97706" },
+          { label: "Converted", value: converted, note: "Linked clients", icon: <UserCheck size={16} />, color: "#059669" },
+        ].map((stat) => <div key={stat.label} style={{ padding: "14px 16px", border: "1px solid #ececf4", borderRadius: 14, background: "linear-gradient(135deg,#fff,#faf8ff)", display: "flex", alignItems: "center", gap: 12 }}><span style={{ width: 32, height: 32, borderRadius: 10, display: "grid", placeItems: "center", color: stat.color, background: `${stat.color}14` }}>{stat.icon}</span><div><div style={{ color: "#9898b0", fontSize: 10.5, fontWeight: 800, textTransform: "uppercase", letterSpacing: ".04em" }}>{stat.label}</div><strong style={{ color: "#1a1a2e", fontSize: 21 }}>{stat.value}</strong><div style={{ color: "#9898b0", fontSize: 10.5 }}>{stat.note}</div></div></div>)}
+      </div>
+
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", padding: 10, border: "1px solid #ececf4", borderRadius: 14, background: "#fafafd" }}>
+        <label style={{ display: "flex", alignItems: "center", gap: 7, flex: "1 1 260px", maxWidth: 420, background: "#fff", borderRadius: 9, paddingLeft: 10 }}><Search size={15} color="#9898b0" /><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search name, phone, campaign…" style={{ ...INP, border: 0, flex: 1 }} /></label>
         <select value={sourceFilter} onChange={(e) => setSourceFilter(e.target.value)} style={{ ...INP, width: 150 }}><option value="all">All sources</option>{LEAD_SOURCES.map((source) => <option key={source}>{source}</option>)}</select>
         <button type="button" onClick={() => setView(view === "board" ? "list" : "board")} style={{ ...INP, width: 118, cursor: "pointer", fontWeight: 800 }}>{view === "board" ? "List view" : "Board view"}</button>
         <Link href="/dashboard/account?section=leads" style={{ ...INP, width: "auto", display: "inline-flex", alignItems: "center", gap: 6, textDecoration: "none", fontWeight: 800, color: "#6d28d9", whiteSpace: "nowrap" }}><Pencil size={13} /> Edit pipeline tags</Link>
       </div>
 
       {/* Pipeline board */}
-      {view === "board" ? <div style={{ display: "flex", gap: 12, overflowX: "auto", paddingBottom: 6 }}>
+      {view === "board" ? <div style={{ display: "flex", gap: 12, overflowX: "auto", padding: "2px 2px 10px" }}>
         {stages.map((stage) => {
           const col = visibleLeads.filter((l) => l.stage === stage.id).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
           return (
-            <div key={stage.id} style={{ flex: "0 0 230px", background: "#fafafd", border: "1px solid #ececf4", borderRadius: 14, padding: 10 }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 10 }}>
+            <div key={stage.id} style={{ flex: "0 0 250px", background: "#fafafd", border: "1px solid #ececf4", borderRadius: 14, padding: 12 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 12, paddingBottom: 9, borderBottom: "1px solid #ececf4" }}>
                 <span style={{ width: 8, height: 8, borderRadius: 4, background: STAGE_COLOR[stage.id] }} />
                 <span style={{ fontSize: 12.5, fontWeight: 900, color: "#1a1a2e", flex: 1 }}>{stage.label}</span>
                 <span style={{ fontSize: 11.5, fontWeight: 800, color: "#9898b0" }}>{col.length}</span>
               </div>
               {col.map((lead) => (
-                <div key={lead.id} style={{ background: "#fff", border: "1px solid #ececf4", borderRadius: 10, padding: "9px 10px", marginBottom: 8 }}>
+                <div key={lead.id} style={{ background: "#fff", border: "1px solid #ececf4", borderRadius: 10, padding: "11px 10px", marginBottom: 8, boxShadow: "0 3px 10px rgba(35,23,68,.035)" }}>
                   <button type="button" onClick={() => setEditing(lead)} style={{ border: "none", background: "none", padding: 0, textAlign: "left", cursor: "pointer", width: "100%" }}>
                     <div style={{ fontSize: 13, fontWeight: 800, color: "#1a1a2e" }}>{lead.name}</div>
                     <div style={{ fontSize: 11, color: "#8a8aa3" }}>{lead.source}{lead.interest ? ` · ${lead.interest}` : ""}{lead.value ? ` · ${fmt(lead.value)}` : ""}</div>
@@ -169,6 +181,7 @@ export default function LeadsPage() {
                   </div>
                 </div>
               ))}
+              {col.length === 0 && <div style={{ padding: "22px 8px", textAlign: "center", color: "#aaa6bd", fontSize: 11 }}>No leads here yet</div>}
             </div>
           );
         })}
