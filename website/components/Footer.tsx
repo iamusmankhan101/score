@@ -11,6 +11,7 @@ const linkCols: { heading: string; items: { label: string; href: string; externa
       { label: "Features",     href: "/#features" },
       { label: "Pricing",      href: "/pricing" },
       { label: "How It Works", href: "/#how" },
+      { label: "How-to Guides", href: "/guides" },
       { label: "Testimonials", href: "/#testimonials" },
     ],
   },

@@ -37,6 +37,7 @@ const solutionLinks = [
 ];
 
 const links = [
+  { label: "How-to Guides", href: "/guides" },
   { label: "How It Works", href: "/#how" },
   { label: "Why Salon Central",   href: "/#why" },
   { label: "Testimonials", href: "/#testimonials" },
