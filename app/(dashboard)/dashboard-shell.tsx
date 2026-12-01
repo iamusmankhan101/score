@@ -609,7 +609,6 @@ export default function DashboardShell({ children }: { children: React.ReactNode
   const [lowStockCount,     setLowStockCount]     = useState(0);
   const [outStockCount,     setOutStockCount]     = useState(0);
   const [unpaidInvoice, setUnpaidInvoice] = useState<{ number: string; amount: number; status: string; dueDate: string; freezeDate?: string } | null>(null);
-  const [invoiceBadgeDismissed, setInvoiceBadgeDismissed] = useState(false);
   const adminNoticeShown = useRef(false); // an admin-set notice wins over the invoice-derived one
   const [waStatus,      setWaStatus]       = useState<"unknown" | "connected" | "disconnected">("unknown");
   const [waBannerDismissed, setWaBannerDismissed] = useState(false);
@@ -817,12 +816,10 @@ export default function DashboardShell({ children }: { children: React.ReactNode
             const notice = PAYMENT_NOTICES[dataOwnerId];
             if (unpaid.length === 0 && notice && notice.dueDate >= today) {
               setUnpaidInvoice({ number: "Plan renewal", amount: notice.amount, status: "due", dueDate: notice.dueDate });
-              setInvoiceBadgeDismissed(false);
             }
             if (unpaid.length > 0) {
               const oldest = unpaid[unpaid.length - 1]; // oldest = last in desc-sorted list
               setUnpaidInvoice({ number: oldest.number, amount: oldest.total, status: oldest.status, dueDate: oldest.dueDate });
-              setInvoiceBadgeDismissed(false);
             }
           })
           .catch(() => { /* fail open */ });
@@ -842,7 +839,6 @@ export default function DashboardShell({ children }: { children: React.ReactNode
         if (data.ok && data.paymentNotice) {
           adminNoticeShown.current = true;
           setUnpaidInvoice({ number: "Payment pending", amount: data.paymentNotice.amount, status: "due", dueDate: data.paymentNotice.dueDate, freezeDate: data.paymentNotice.freezeDate });
-          setInvoiceBadgeDismissed(false);
         }
       })
       .catch(() => { /* fail open */ });
@@ -1217,7 +1213,7 @@ export default function DashboardShell({ children }: { children: React.ReactNode
       <div style={{ position: "fixed", bottom: "calc(90px + env(safe-area-inset-bottom, 0px))", right: 16, zIndex: 90, display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 10 }}>
 
         {/* Salon Central subscription invoice reminder */}
-        {unpaidInvoice && !invoiceBadgeDismissed && (
+        {unpaidInvoice && (
           <div style={{
             background: "#fff",
             borderRadius: 16,
@@ -1243,13 +1239,6 @@ export default function DashboardShell({ children }: { children: React.ReactNode
                   {unpaidInvoice.status === "overdue" ? "Invoice Overdue" : "Invoice Due"}
                 </span>
               </div>
-              <button
-                type="button"
-                onClick={() => setInvoiceBadgeDismissed(true)}
-                style={{ background: "rgba(255,255,255,0.2)", border: "none", borderRadius: 6, width: 22, height: 22, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", flexShrink: 0 }}
-              >
-                <X size={12} color="#fff" />
-              </button>
             </div>
 
             {/* Invoice detail */}

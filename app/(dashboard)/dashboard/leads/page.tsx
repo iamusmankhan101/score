@@ -18,7 +18,7 @@ import { normalizePhone } from "@/lib/whatsapp-scheduler";
 import { fmtCurrency as fmt } from "@/lib/format";
 import {
   LEAD_SOURCES, LEAD_STAGES, getConsultations, getLeads, newId, removeRecord, saveLeads, todayKey, upsertRecord,
-  type Consultation, type Lead, type LeadStage,
+  type Consultation, type Lead, type LeadStage, useIsClinic,
 } from "@/lib/clinic";
 import type { Client } from "@/lib/types";
 import { newClientId } from "@/lib/ids";
@@ -39,6 +39,8 @@ function clientSourceFor(source: string): Client["source"] {
 }
 
 export default function LeadsPage() {
+  const clinic = useIsClinic();
+  const clientLabel = clinic ? "patient" : "client";
   const [leads, setLeads] = useState<Lead[]>([]);
   const [clients, setClients] = useState<Client[]>([]);
   const [invoices, setInvoices] = useState<SalonInvoice[]>([]);
@@ -157,7 +159,7 @@ export default function LeadsPage() {
                   </button>
                   {lead.clientId && (
                     <Link href={`/dashboard/clients/${lead.clientId}`} style={{ fontSize: 11, fontWeight: 800, color: "#059669", textDecoration: "none" }}>
-                      ✓ Patient: {clientName(lead.clientId) ?? "open"}
+                      ✓ {clinic ? "Patient" : "Client"}: {clientName(lead.clientId) ?? "open"}
                     </Link>
                   )}
                   <div style={{ display: "flex", gap: 4, marginTop: 7 }}>
@@ -170,9 +172,9 @@ export default function LeadsPage() {
                         style={{ border: "1px solid #ececf4", borderRadius: 7, padding: 4, display: "flex", color: "#16a34a" }}><Send size={13} /></a>
                     )}
                     {!lead.clientId && (
-                      <button type="button" onClick={() => convert(lead)} title="Create the patient record (or link the existing one)"
+                      <button type="button" onClick={() => convert(lead)} title={`Create the ${clientLabel} record (or link the existing one)`}
                         style={{ marginLeft: "auto", display: "inline-flex", alignItems: "center", gap: 4, border: "none", background: "#f5f3ff", color: "#7C3AED", borderRadius: 7, padding: "4px 8px", fontSize: 11, fontWeight: 800, cursor: "pointer" }}>
-                        <UserPlus size={12} /> Patient
+                        <UserPlus size={12} /> {clinic ? "Patient" : "Client"}
                       </button>
                     )}
                   </div>
@@ -188,8 +190,8 @@ export default function LeadsPage() {
 
       {/* Marketing analytics */}
       <section>
-        <div style={{ fontSize: 15, fontWeight: 900, color: "#1a1a2e", marginBottom: 4 }}>Where patients &amp; revenue come from</div>
-        <div style={{ fontSize: 12, color: "#9898b0", marginBottom: 10 }}>Revenue is what converted leads have paid since they came in.</div>
+        <div style={{ fontSize: 15, fontWeight: 900, color: "#1a1a2e", marginBottom: 4 }}>Where {clientLabel}s &amp; revenue come from</div>
+        <div style={{ fontSize: 12, color: "#9898b0", marginBottom: 10 }}>Revenue is what converted {clientLabel}s have paid since they came in.</div>
         {bySource.length === 0 ? <div style={{ fontSize: 13, color: "#9898b0" }}>Add leads to see this.</div> : (
           <div style={{ overflowX: "auto" }}>
             <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
