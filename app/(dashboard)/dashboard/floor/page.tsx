@@ -172,8 +172,10 @@ export default function SalonFloorPage() {
   useEffect(() => {
     load();
     const unsubscribe = subscribeToStoredData(load);
-    // A board left open at reception: pull other devices' changes every 30s.
-    const sync = setInterval(() => { syncFromDB().finally(load); }, 30_000);
+    // A board left open at reception: pull other devices' changes every 2 min (each sync
+    // is ~28 server calls, so 30s burned Vercel CPU). New online bookings still pop instantly
+    // via the shell's 15s poll. Skipped while the tab is hidden.
+    const sync = setInterval(() => { if (!document.hidden) syncFromDB().finally(load); }, 120_000);
     const tick = setInterval(() => { setClock(new Date().toLocaleTimeString("en-PK", { hour: "2-digit", minute: "2-digit" })); setMinute(nowMin()); }, 1000);
     return () => { unsubscribe(); clearInterval(sync); clearInterval(tick); };
   }, [load]);

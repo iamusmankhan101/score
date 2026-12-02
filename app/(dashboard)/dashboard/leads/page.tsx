@@ -58,7 +58,8 @@ export default function LeadsPage() {
     };
     load();
     void syncFromDB().finally(load);
-    const refresh = window.setInterval(() => { if (!document.hidden) void syncFromDB().finally(load); }, 30_000);
+    // Full sync is ~28 server calls — every 2 min, not 30s, to stay inside Vercel's CPU allowance.
+    const refresh = window.setInterval(() => { if (!document.hidden) void syncFromDB().finally(load); }, 120_000);
     const unsubscribe = subscribeToStoredData(load);
     return () => { window.clearInterval(refresh); unsubscribe(); };
   }, []);
