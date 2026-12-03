@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { CheckCircle, XCircle, Clock, ImageIcon, ChevronDown, ChevronUp, Shield, Store, Pencil, Save, Ban, Trash2, AlertTriangle, X, ReceiptText, Users as UsersIcon, BadgeCheck, Landmark, Bell, Archive, Database, RotateCcw, Lock, LockOpen, Snowflake, KeyRound, Mail, Copy, LayoutDashboard, Banknote, LogOut, RefreshCw, FileText, ShoppingCart, Monitor, Smartphone, Tablet } from "lucide-react";
+import { CheckCircle, XCircle, Clock, ImageIcon, ChevronDown, ChevronUp, Shield, Store, Pencil, Save, Ban, Trash2, AlertTriangle, X, ReceiptText, Users as UsersIcon, BadgeCheck, Landmark, Bell, Archive, Database, RotateCcw, Lock, LockOpen, Snowflake, KeyRound, Mail, Copy, LayoutDashboard, Banknote, LogOut, RefreshCw, MessageCircle, FileText, ShoppingCart, Monitor, Smartphone, Tablet } from "lucide-react";
 import { getCurrentUser, signOut } from "@/lib/auth";
 import PointlyConsole from "@/components/pointly-admin/console";
 import {
@@ -2723,6 +2723,7 @@ export default function AdminPage() {
   // Bumped by Refresh — each panel loads its own data on mount, so remounting
   // it is the simplest way to reload whichever tab is open.
   const [refreshKey, setRefreshKey] = useState(0);
+  const [billingWa, setBillingWa] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
   const [checking, setChecking] = useState(true);
 
@@ -2811,10 +2812,18 @@ export default function AdminPage() {
               {current.sub}
             </div>
           </div>
-          <button type="button" className="ac-btn" onClick={() => { refresh(); setRefreshKey((n) => n + 1); }}>
-            <RefreshCw size={14} /> Refresh
-          </button>
+          <div style={{ display: "flex", gap: 8 }}>
+            <button type="button" className="ac-btn" onClick={() => setBillingWa(true)} title="WhatsApp number that sends invoice, overdue and suspension notices to salon owners">
+              <MessageCircle size={14} /> Billing WhatsApp
+            </button>
+            <button type="button" className="ac-btn" onClick={() => { refresh(); setRefreshKey((n) => n + 1); }}>
+              <RefreshCw size={14} /> Refresh
+            </button>
+          </div>
         </div>
+        )}
+        {billingWa && (
+          <AdminWhatsAppModal userId={getCurrentUser()?.id ?? ""} salonName="Salon Central billing" onClose={() => setBillingWa(false)} />
         )}
 
         {/* ── Tabs ───────────────────────────────────────────────────────── */}
