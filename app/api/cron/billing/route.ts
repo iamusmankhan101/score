@@ -17,6 +17,7 @@
 import { NextRequest } from "next/server";
 import { Resend } from "resend";
 import { db } from "@/lib/db";
+import { generateBillingInvoicePdf } from "@/lib/billing-invoice-pdf";
 import { activeWhatsAppCredential, sendWhatsAppMessage, ycloudConfigOf, type WhatsAppProviderConfig } from "@/lib/whatsapp-provider";
 import {
   ensureBillingTables,
@@ -196,8 +197,10 @@ type Mail = { subject: string; html: string; text: string };
 
 /** Sends the notice by email and WhatsApp. True if either got through, so the
  *  invoice is stamped and the owner isn't messaged again tomorrow. */
-async function notify(resend: Resend, wa: WhatsAppProviderConfig | null, user: BillingUser, mail: Mail, tag: string): Promise<boolean> {
+async function notify(resend: Resend, wa: WhatsAppProviderConfig | null, user: BillingUser, inv: BillingInvoice, mail: Mail, tag: string): Promise<boolean> {
   let sent = false;
+  // A broken PDF must not stop the notice itself from going out.
+  const pdf = await generateBillingInvoicePdf(user, inv).catch((e) => { console.error(`[billing] PDF failed for ${inv.number}:`, e); return null; });
   try {
     const { error } = await resend.emails.send({
       from: "Salon Central Billing <noreply@saloncentral.xyz>",
@@ -206,6 +209,7 @@ async function notify(resend: Resend, wa: WhatsAppProviderConfig | null, user: B
       subject: mail.subject,
       html: mail.html,
       text: mail.text,
+      attachments: pdf ? [{ filename: `${inv.number}.pdf`, content: pdf }] : undefined,
     });
     if (error) console.error(`[billing] ${tag} email error for ${user.email}:`, error.message);
     else sent = true;
@@ -247,7 +251,7 @@ async function runDaily(resend: Resend): Promise<{ invoicesGenerated: number; em
 
       // Send "issued" email once per invoice
       if (!result.invoice.notifiedIssuedAt) {
-        if (await notify(resend, wa, user, issuedEmail(user, result.invoice), "issued")) {
+        if (await notify(resend, wa, user, result.invoice, issuedEmail(user, result.invoice), "issued")) {
           await stampInvoiceNotification(result.invoice.id, "notified_issued_at");
           emailsSent++;
         }
@@ -267,7 +271,7 @@ async function runDaily(resend: Resend): Promise<{ invoicesGenerated: number; em
 
     // Send overdue reminder once
     if (!inv.notifiedOverdueAt) {
-      if (await notify(resend, wa, user, overdueEmail(user, inv), "overdue")) {
+      if (await notify(resend, wa, user, inv, overdueEmail(user, inv), "overdue")) {
         await stampInvoiceNotification(inv.id, "notified_overdue_at");
         emailsSent++;
       }
@@ -285,7 +289,7 @@ async function runDaily(resend: Resend): Promise<{ invoicesGenerated: number; em
 
       // Send suspension email once
       if (!inv.notifiedSuspendedAt) {
-        if (await notify(resend, wa, user, suspendedEmail(user, inv), "suspended")) {
+        if (await notify(resend, wa, user, inv, suspendedEmail(user, inv), "suspended")) {
           await stampInvoiceNotification(inv.id, "notified_suspended_at");
           emailsSent++;
         }
