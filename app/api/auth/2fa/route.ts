@@ -6,7 +6,7 @@
  */
 
 import { NextRequest } from "next/server";
-import { getUserById } from "@/lib/auth-db";
+import { getUserById, salonFreezeFor } from "@/lib/auth-db";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
 import { logSigninEvent } from "@/lib/signin-log";
 import { completeSignIn, resendChallenge, verifyChallenge } from "@/lib/two-factor";
@@ -42,7 +42,7 @@ export async function POST(req: NextRequest) {
 
     // Re-check the account: it may have been frozen or disapproved since the password step.
     const user = await getUserById(userId);
-    if (!user || user.accountFrozen || (user.role !== "admin" && user.approvalStatus !== "approved")) {
+    if (!user || (await salonFreezeFor(user)) ||(user.role !== "admin" && user.approvalStatus !== "approved")) {
       return Response.json({ ok: false, error: "This account can't sign in right now. Please contact Salon Central support." }, { status: 403 });
     }
     return await completeSignIn(req, user); // picks only safe fields for the response

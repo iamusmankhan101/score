@@ -2158,7 +2158,7 @@ function UsersPanel() {
                   )}
                   {row.role !== "admin" && !row.accountFrozen && (
                     <button onClick={() => setFreezeTarget(row)} disabled={updatingApproval === row.id}
-                      title="Freeze this account (blocks login and access)"
+                      title="Freeze this account (blocks login and access for the owner and all their staff)"
                       style={{ padding: "7px 10px", borderRadius: 8, border: "1px solid #fecaca", background: "#fff", color: "#dc2626", fontSize: 11, fontWeight: 800, display: "flex", alignItems: "center", gap: 4, cursor: updatingApproval === row.id ? "not-allowed" : "pointer" }}>
                       <Snowflake size={12} /> Freeze
                     </button>

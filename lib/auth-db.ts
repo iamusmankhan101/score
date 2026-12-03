@@ -275,6 +275,20 @@ export async function getAllUsers(): Promise<AuthUser[]> {
   return res.rows.map((row) => withoutPassword(rowToUser(row)));
 }
 
+/**
+ * The freeze that blocks this login, if any: the account's own, or — for a
+ * staff/manager login — their salon owner's. Freezing a salon must lock out its
+ * whole team, not just the owner. Null when nothing applies.
+ */
+export async function salonFreezeFor(
+  user: { id: string; accountFrozen: boolean; freezeReason: string | null; salonOwnerId?: string },
+): Promise<{ reason: string | null } | null> {
+  if (user.accountFrozen) return { reason: user.freezeReason };
+  if (!user.salonOwnerId || user.salonOwnerId === user.id) return null;
+  const owner = await getUserById(user.salonOwnerId);
+  return owner?.accountFrozen ? { reason: owner.freezeReason } : null;
+}
+
 export async function getStaffUsersForOwner(salonOwnerId: string): Promise<AuthUser[]> {
   await ensureAuthTables();
   const res = await db.execute({
@@ -338,8 +352,12 @@ export async function updateAccountFreeze(
     args: [frozen ? 1 : 0, frozen ? (reason ?? null) : null, id],
   });
 
-  // Kick any already-active sessions so the freeze applies immediately.
-  if (frozen) await revokeAllSessionsForUser(id);
+  // Kick any already-active sessions so the freeze applies immediately —
+  // the owner's and every staff/manager login under their salon.
+  if (frozen) {
+    const team = await db.execute({ sql: "SELECT id FROM users WHERE salon_owner_id = ? AND id != ?", args: [id, id] });
+    await Promise.all([id, ...team.rows.map((r) => r.id as string)].map(revokeAllSessionsForUser));
+  }
 
   const updated = await getUserById(id);
   if (!updated) throw new Error("Failed to update account status.");
@@ -686,9 +704,10 @@ export async function validateCredentials(
   if (user.approvalStatus === "rejected") {
     throw new Error("Your account request was not approved. Please contact Salon Central support.");
   }
-  if (user.accountFrozen) {
-    const reason = user.freezeReason
-      ? ` Reason given: ${user.freezeReason}.`
+  const freeze = await salonFreezeFor(user);
+  if (freeze) {
+    const reason = freeze.reason
+      ? ` Reason given: ${freeze.reason}.`
       : "";
     throw new Error(`Your account has been frozen by Salon Central.${reason} Please contact support to resolve this.`);
   }

@@ -7,7 +7,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { needsTwoFactor, startChallenge } from "@/lib/two-factor";
-import { findOrCreateGoogleUser } from "@/lib/auth-db";
+import { findOrCreateGoogleUser, salonFreezeFor } from "@/lib/auth-db";
 import { createSessionToken, COOKIE_NAME, cookieOptions, tokenId } from "@/lib/session";
 import { createDbSession } from "@/lib/auth-db";
 import { sessionDeviceFromRequest } from "@/lib/api-auth";
@@ -108,7 +108,7 @@ export async function GET(req: NextRequest) {
     console.error("[google/callback] DB error:", err);
     return failRedirect(req, "google_db_error");
   }
-  if (user.accountFrozen) return failRedirect(req, "account_frozen");
+  if (await salonFreezeFor(user)) return failRedirect(req, "account_frozen");
 
   if (user.role !== "admin" && user.approvalStatus !== "approved") {
     return failRedirect(req, user.approvalStatus === "rejected" ? "account_rejected" : "account_pending");

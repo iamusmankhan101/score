@@ -10,7 +10,7 @@
 
 import { NextRequest } from "next/server";
 import { COOKIE_NAME, tokenId, verifySessionToken } from "./session";
-import { getUserById, isSessionValid, type SessionDevice } from "./auth-db";
+import { getUserById, isSessionValid, salonFreezeFor, type SessionDevice } from "./auth-db";
 import { clientIp } from "./rate-limit";
 
 /** Longest password accepted when setting one — bounds the PBKDF2 work per request. */
@@ -61,7 +61,7 @@ export async function resolveActor(
   const actorId = await getSessionUserId(req);
   const actor = actorId ? await getUserById(actorId) : null;
   if (!actor) return null;
-  if (actor.role !== "admin" && (actor.approvalStatus !== "approved" || actor.accountFrozen)) return null;
+  if (actor.role !== "admin" && (actor.approvalStatus !== "approved" || (await salonFreezeFor(actor)))) return null;
 
   if (actor.role === "staff") {
     return {
