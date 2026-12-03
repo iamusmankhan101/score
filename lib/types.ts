@@ -297,6 +297,12 @@ export interface Appointment {
   /** Names matching `staffIds`, for display without a staff lookup. */
   staffNames?: string[];
   /**
+   * Who did each service, index-aligned with `serviceIds` ("" = not set). When a
+   * service names someone, its share of the money is theirs alone for
+   * commission; unset services are split evenly among `staffIds` as before.
+   */
+  serviceStaffIds?: string[];
+  /**
    * Related people seen in the same visit and billed together (a mother and
    * daughter, say). Their services are extra to the main client's `serviceIds`,
    * and `totalAmount` covers everybody. The visit, the spend and the loyalty

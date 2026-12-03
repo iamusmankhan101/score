@@ -111,28 +111,31 @@ export function staffRevenueFromAppointment(appt: Appointment, staffId: string, 
   // otherwise by the catalog price.
   // Guests billed on the same appointment are part of the work done, and their
   // money is inside totalAmount, so their services weigh the split too.
+  // ponytail: guests' services have no "done by" yet, so they stay split evenly.
   const bookedLines = [
-    ...appt.serviceIds.map((id, idx) => ({ id, price: appt.servicePrices?.[idx] })),
-    ...(appt.guests ?? []).flatMap((g) => g.serviceIds.map((id, idx) => ({ id, price: g.servicePrices?.[idx] }))),
+    ...appt.serviceIds.map((id, idx) => ({ id, price: appt.servicePrices?.[idx], doneBy: appt.serviceStaffIds?.[idx] || undefined })),
+    ...(appt.guests ?? []).flatMap((g) => g.serviceIds.map((id, idx) => ({ id, price: g.servicePrices?.[idx], doneBy: undefined }))),
   ];
   const apptServices = bookedLines
-    .map(({ id, price }) => {
+    .map(({ id, price, doneBy }) => {
       const s = services.find((sv) => sv.id === id);
-      return s ? { s, price: price ?? s.price ?? 0 } : null;
+      return s ? { s, price: price ?? s.price ?? 0, doneBy } : null;
     })
-    .filter((x): x is { s: Service; price: number } => Boolean(x));
+    .filter((x): x is { s: Service; price: number; doneBy: string | undefined } => Boolean(x));
   // Ordinary services are shared evenly by everyone booked on the appointment.
   const apptStaff = appointmentStaffIds(appt);
   const ownShare = apptStaff.includes(staffId) ? 1 / apptStaff.length : 0;
   if (apptServices.length === 0) return total * ownShare;
 
   const priceSum = apptServices.reduce((sum, x) => sum + (x.price || 0), 0);
-  return apptServices.reduce((credited, { s, price }) => {
+  return apptServices.reduce((credited, { s, price, doneBy }) => {
     const weight = priceSum > 0 ? (price || 0) / priceSum : 1 / apptServices.length;
     const portion = total * weight;
     if (s.multiStylist && s.assignedStaffIds.length >= 2) {
       return s.assignedStaffIds.includes(staffId) ? credited + portion / s.assignedStaffIds.length : credited;
     }
+    // Picked as the one who did it: the whole service is theirs.
+    if (doneBy && apptStaff.includes(doneBy)) return doneBy === staffId ? credited + portion : credited;
     return credited + portion * ownShare;
   }, 0);
 }
@@ -156,6 +159,28 @@ export function invoiceBelongsTo(invoice: SalonInvoice, staff: StaffRef): boolea
   const named = (invoice.staffName ?? "").trim().toLowerCase();
   const mine = (staff.name ?? "").trim().toLowerCase();
   return !!named && !!mine && named === mine;
+}
+
+/**
+ * This staff member's part of a walk-in sale. Service lines marked with who
+ * did them go wholly to that person; every other line (products, unmarked
+ * services) is shared evenly as before. Lines are weighted by their price, so
+ * a bill-level discount or tax lands on each person in proportion.
+ */
+export function walkInShare(invoice: SalonInvoice, staffId: string): number {
+  if (invoice.balanceInvoiceOf) return 0;
+  const total = invoice.total || 0;
+  const team = invoice.staffIds?.length ? invoice.staffIds : invoice.staffId ? [invoice.staffId] : [];
+  const evenShare = 1 / (team.length || 1);
+  const items = invoice.items ?? [];
+  if (!items.some((i) => i.staffId && team.includes(i.staffId))) return total * evenShare;
+  const itemsSum = items.reduce((sum, i) => sum + (i.total || 0), 0);
+  if (itemsSum <= 0) return total * evenShare;
+  return items.reduce((sum, i) => {
+    const portion = total * (i.total || 0) / itemsSum;
+    if (i.staffId && team.includes(i.staffId)) return i.staffId === staffId ? sum + portion : sum;
+    return sum + portion * evenShare;
+  }, 0);
 }
 
 export const ALL_TIME_START = "0000-01-01";
@@ -193,8 +218,7 @@ export function revenueInPeriod(
   const fromWalkIns = invoices
     .filter((inv) => !inv.appointmentId && inv.date >= start && inv.date <= end)
     .filter((inv) => invoiceBelongsTo(inv, staff))
-    // Shared walk-ins split evenly, like team-service appointments.
-    .reduce((sum, inv) => sum + (inv.balanceInvoiceOf ? 0 : inv.total || 0) / (inv.staffIds?.length || 1), 0);
+    .reduce((sum, inv) => sum + walkInShare(inv, staff.id), 0);
 
   return fromAppointments + fromWalkIns;
 }
@@ -234,7 +258,9 @@ export function afterHoursWork(
     if (inv.appointmentId || inv.balanceInvoiceOf || inv.date < start || inv.date > end || !invoiceBelongsTo(inv, staff)) continue;
     const t = localTime(inv.createdAt, timeZone);
     if (!t || t <= after || localDate(inv.createdAt, timeZone) !== inv.date) continue;
-    count++; value += (inv.total || 0) / (inv.staffIds?.length || 1);
+    const share = walkInShare(inv, staff.id);
+    if (share <= 0) continue;
+    count++; value += share;
   }
   return { count, value: Math.round(value) };
 }

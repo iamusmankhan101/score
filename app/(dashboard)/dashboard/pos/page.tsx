@@ -34,7 +34,7 @@ import { queueInvoiceReceipt } from "@/lib/whatsapp-receipt";
 import { getCurrentPlan } from "@/lib/plan-limits";
 import { getDefaultLocationId } from "@/lib/locations";
 import { getSectionOptions, getActiveSection, inSection } from "@/lib/sections";
-import type { Service, Client, InventoryItem, Staff, PaymentMethod } from "@/lib/types";
+import type { Service, Client, InventoryItem, Staff, PaymentMethod, Appointment } from "@/lib/types";
 import { settleServiceConsumption } from "@/lib/inventory-consumption";
 import BarcodeCameraScanner from "@/components/barcode-camera-scanner";
 import { activeMembership, addDays, getConsents, membershipAllowanceLeft, membershipUntil, missingConsents, term, usablePackages, useIsClinic } from "@/lib/clinic";
@@ -86,6 +86,8 @@ interface CartEntry {
   packageId?: string;
   /** Covered by the client's membership's included treatments — priced at 0. */
   membershipUse?: string;
+  /** Who did this service when several staff are on the sale; unset = split equally. */
+  staffId?: string;
 }
 
 // ─── Constants ──────────────────────────────────────────────────────────────
@@ -223,7 +225,7 @@ export default function POSPage() {
         // Build cart from appointment services
         // Each person booked on the appointment keeps their own lines on the bill.
         const bookedLines = bookingDays.flatMap(day => [
-          { guestName: "", ids: day.serviceIds, names: day.serviceNames, prices: day.servicePrices, day },
+          { guestName: "", ids: day.serviceIds, names: day.serviceNames, prices: day.servicePrices, doneBy: day.serviceStaffIds, day },
           ...(day.guests ?? []).map(g => ({ guestName: g.name, ids: g.serviceIds, names: g.serviceNames, prices: g.servicePrices, day })),
         ]);
         const cartEntries: CartEntry[] = bookedLines.flatMap(line => line.ids
@@ -243,6 +245,7 @@ export default function POSPage() {
               basePrice: svc?.price ?? price,
               total:     price,
               ...(line.guestName ? { guestName: line.guestName } : {}),
+              ...("doneBy" in line && line.doneBy?.[idx] ? { staffId: line.doneBy[idx] } : {}),
             };
           }))
           .filter(e => e.unitPrice > 0);
@@ -426,6 +429,7 @@ export default function POSPage() {
       id: e.cartId, type: e.type, sourceId: e.itemId, description: e.name,
       qty: e.qty, unitPrice: wholePkr(e.unitPrice), total: wholePkr(e.total),
       ...(e.guestName ? { guestName: e.guestName } : {}),
+      ...(e.type === "service" && e.staffId && selectedStaffIds.length > 1 && selectedStaffIds.includes(e.staffId) ? { staffId: e.staffId } : {}),
       ...(e.packageId ? { packageId: e.packageId } : {}),
       ...(e.noAftercare && e.type === "service" ? { noAftercare: true } : {}),
       ...(!clinic && e.type === "service" ? { aftercare: e.aftercare === true } : {}),
@@ -917,10 +921,18 @@ export default function POSPage() {
         // Commission on a booking is paid from the appointment, not the invoice,
         // so staff picked at the counter must be written back onto it. Multi-day
         // bookings keep each day's own stylist.
-        const staffPatch = staffMembers.length ? {
+        // Who did each booked service, picked per cart line — commission follows it.
+        const doneBy = (a: Appointment) => {
+          if (staffMembers.length < 2) return undefined;
+          const lines = cartLineItems.filter(l => l.type === "service" && !l.guestName);
+          const ids = a.serviceIds.map(id => lines.find(l => l.sourceId === id)?.staffId ?? "");
+          return ids.some(Boolean) ? ids : undefined;
+        };
+        const staffPatch = (a: Appointment) => staffMembers.length ? {
           staffId: staffMembers[0].id, staffName: staffMembers[0].name,
           staffIds: staffMembers.length > 1 ? staffMembers.map(s => s.id) : undefined,
           staffNames: staffMembers.length > 1 ? staffMembers.map(s => s.name) : undefined,
+          serviceStaffIds: doneBy(a),
         } : {};
         const freshAppointments = getStoredAppointments();
         const updatedAppointments = checkoutGroupIds.length > 1
@@ -933,7 +945,7 @@ export default function POSPage() {
                 : a)
           : freshAppointments.map(a =>
               a.id === checkoutAppointmentId
-                ? advanceOnly ? { ...a, ...staffPatch, totalAmount: total } : { ...a, ...staffPatch, status: "completed" as const, completedAt: a.completedAt ?? new Date().toISOString(), totalAmount: total }
+                ? advanceOnly ? { ...a, ...staffPatch(a), totalAmount: total } : { ...a, ...staffPatch(a), status: "completed" as const, completedAt: a.completedAt ?? new Date().toISOString(), totalAmount: total }
                 : a
             );
         // Any payment on a held booking (advance or full) confirms it — the hold is lifted.
@@ -1644,7 +1656,7 @@ export default function POSPage() {
                 })}
               </div>
               <div style={{ fontSize: 10.5, color: "#b0b0c8", marginTop: 5, lineHeight: 1.5 }}>
-                {selectedStaffIds.length === 0 ? "Any available staff. Tap one or more names." : selectedStaffIds.length > 1 ? "★ first picked is the lead. Walk-in commission is split equally." : "Tap more names if several staff worked on this sale."}
+                {selectedStaffIds.length === 0 ? "Any available staff. Tap one or more names." : selectedStaffIds.length > 1 ? "★ first picked is the lead. Pick who did each service on the cart lines below — commission follows it." : "Tap more names if several staff worked on this sale."}
               </div>
             </div>
 
@@ -1934,6 +1946,17 @@ export default function POSPage() {
                             <div style={{ display: "inline-block", marginTop: 4, padding: "2px 7px", borderRadius: 20, background: "#f5f3ff", color: "#7C3AED", fontSize: 10, fontWeight: 800 }}>
                               For {entry.guestName}
                             </div>
+                          )}
+                          {entry.type === "service" && selectedStaffIds.length > 1 && (
+                            <label style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 5, fontSize: 11, fontWeight: 700, color: "#5b5b7a" }}>
+                              Done by
+                              <select value={entry.staffId && selectedStaffIds.includes(entry.staffId) ? entry.staffId : ""}
+                                onChange={(ev) => setCart(prev => prev.map(en => en.cartId === entry.cartId ? { ...en, staffId: ev.target.value || undefined } : en))}
+                                style={{ fontSize: 11, fontWeight: 700, padding: "3px 6px", borderRadius: 8, border: `1px solid ${entry.staffId && selectedStaffIds.includes(entry.staffId) ? "#7C3AED" : "#e8e8f0"}`, background: "#fff", color: "#1d1d2f", fontFamily: "inherit" }}>
+                                <option value="">Split equally</option>
+                                {selectedStaffIds.map(id => <option key={id} value={id}>{staff.find(st => st.id === id)?.name ?? "Staff"}</option>)}
+                              </select>
+                            </label>
                           )}
                           {entry.type === "service" && (
                             <label style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 5, fontSize: 11, fontWeight: 700, color: "#5b5b7a", cursor: "pointer" }}>

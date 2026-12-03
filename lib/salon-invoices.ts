@@ -60,6 +60,8 @@ export interface SalonInvoiceItem {
    * which is every line on an ordinary single-person invoice.
    */
   guestName?: string;
+  /** Service lines on a sale with several staff: who did it. Commission follows it (lib/payouts.ts). */
+  staffId?: string;
   /**
    * Per-day prices when one line covers the same service on several days of a
    * multi-day booking (qty = number of days). Printed under the description.
