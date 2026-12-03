@@ -16,6 +16,8 @@
 
 import { NextRequest } from "next/server";
 import { Resend } from "resend";
+import { db } from "@/lib/db";
+import { activeWhatsAppCredential, sendWhatsAppMessage, ycloudConfigOf, type WhatsAppProviderConfig } from "@/lib/whatsapp-provider";
 import {
   ensureBillingTables,
   getAllActiveBillingUsers,
@@ -156,6 +158,73 @@ function suspendedEmail(user: BillingUser, inv: BillingInvoice) {
   };
 }
 
+// ─── Delivery: email + WhatsApp ───────────────────────────────────────────────
+
+/** WhatsApp connection saved in the admin account's own Settings → WhatsApp.
+ *  Billing messages come from Salon Central, so they use the admin's number. */
+async function adminWhatsApp(): Promise<WhatsAppProviderConfig | null> {
+  const r = await db.execute(
+    "SELECT s.data FROM users u JOIN salon_data s ON s.entity = u.id || '_settings' WHERE u.role = 'admin'",
+  );
+  for (const row of r.rows) {
+    try {
+      const w = JSON.parse(row.data as string)?.wasender;
+      const config: WhatsAppProviderConfig = {
+        provider: w?.provider || "wasender",
+        apiKey: w?.apiKey,
+        botSailorApiToken: w?.botSailorApiToken,
+        botSailorPhoneNumberId: w?.botSailorPhoneNumberId,
+        zaptickApiKey: w?.zaptickApiKey,
+        chakraAccessToken: w?.chakraAccessToken,
+        ...ycloudConfigOf(w),
+      };
+      if (activeWhatsAppCredential(config)) return config;
+    } catch { /* bad settings row — try the next admin */ }
+  }
+  return null;
+}
+
+function waPhone(raw: string): string {
+  let d = raw.replace(/\D/g, "");
+  if (d.startsWith("00")) return d.slice(2);
+  if (d.startsWith("0")) d = "92" + d.slice(1);
+  else if (d.length === 10 && d.startsWith("3")) d = "92" + d;
+  return d;
+}
+
+type Mail = { subject: string; html: string; text: string };
+
+/** Sends the notice by email and WhatsApp. True if either got through, so the
+ *  invoice is stamped and the owner isn't messaged again tomorrow. */
+async function notify(resend: Resend, wa: WhatsAppProviderConfig | null, user: BillingUser, mail: Mail, tag: string): Promise<boolean> {
+  let sent = false;
+  try {
+    const { error } = await resend.emails.send({
+      from: "Salon Central Billing <noreply@saloncentral.xyz>",
+      replyTo: "support@saloncentral.xyz",
+      to: [user.email],
+      subject: mail.subject,
+      html: mail.html,
+      text: mail.text,
+    });
+    if (error) console.error(`[billing] ${tag} email error for ${user.email}:`, error.message);
+    else sent = true;
+  } catch (e) {
+    console.error(`[billing] ${tag} email exception for ${user.email}:`, e);
+  }
+  if (wa && user.phone) {
+    try {
+      const res = await sendWhatsAppMessage(wa, waPhone(user.phone), `*${mail.subject}*\n\n${mail.text}`, { messageType: "manual" });
+      if (res.ok) sent = true;
+      else console.error(`[billing] ${tag} WhatsApp failed for ${user.phone}:`, res.errorReason);
+    } catch (e) {
+      console.error(`[billing] ${tag} WhatsApp exception for ${user.phone}:`, e);
+    }
+  }
+  if (sent) console.log(`[billing] ${tag} notice → ${user.email}`);
+  return sent;
+}
+
 // ─── Daily billing run ────────────────────────────────────────────────────────
 
 async function runDaily(resend: Resend): Promise<{ invoicesGenerated: number; emailsSent: number; usersSuspended: number }> {
@@ -165,6 +234,7 @@ async function runDaily(resend: Resend): Promise<{ invoicesGenerated: number; em
   let usersSuspended = 0;
 
   const users = await getAllActiveBillingUsers();
+  const wa = await adminWhatsApp();
 
   for (const user of users) {
     // ── Step 1: Generate invoice for the current 30-day period (idempotent) ──
@@ -177,25 +247,9 @@ async function runDaily(resend: Resend): Promise<{ invoicesGenerated: number; em
 
       // Send "issued" email once per invoice
       if (!result.invoice.notifiedIssuedAt) {
-        const mail = issuedEmail(user, result.invoice);
-        try {
-          const { error } = await resend.emails.send({
-            from: "Salon Central Billing <noreply@saloncentral.xyz>",
-            replyTo: "support@saloncentral.xyz",
-            to: [user.email],
-            subject: mail.subject,
-            html: mail.html,
-            text: mail.text,
-          });
-          if (!error) {
-            await stampInvoiceNotification(result.invoice.id, "notified_issued_at");
-            emailsSent++;
-            console.log(`[billing] issued email → ${user.email} (${result.invoice.number})`);
-          } else {
-            console.error(`[billing] issued email error for ${user.email}:`, error.message);
-          }
-        } catch (e) {
-          console.error(`[billing] issued email exception for ${user.email}:`, e);
+        if (await notify(resend, wa, user, issuedEmail(user, result.invoice), "issued")) {
+          await stampInvoiceNotification(result.invoice.id, "notified_issued_at");
+          emailsSent++;
         }
       }
     }
@@ -213,23 +267,9 @@ async function runDaily(resend: Resend): Promise<{ invoicesGenerated: number; em
 
     // Send overdue reminder once
     if (!inv.notifiedOverdueAt) {
-      const mail = overdueEmail(user, inv);
-      try {
-        const { error } = await resend.emails.send({
-          from: "Salon Central Billing <noreply@saloncentral.xyz>",
-          replyTo: "support@saloncentral.xyz",
-          to: [user.email],
-          subject: mail.subject,
-          html: mail.html,
-          text: mail.text,
-        });
-        if (!error) {
-          await stampInvoiceNotification(inv.id, "notified_overdue_at");
-          emailsSent++;
-          console.log(`[billing] overdue email → ${user.email} (${inv.number})`);
-        }
-      } catch (e) {
-        console.error(`[billing] overdue email exception for ${user.email}:`, e);
+      if (await notify(resend, wa, user, overdueEmail(user, inv), "overdue")) {
+        await stampInvoiceNotification(inv.id, "notified_overdue_at");
+        emailsSent++;
       }
     }
 
@@ -245,23 +285,9 @@ async function runDaily(resend: Resend): Promise<{ invoicesGenerated: number; em
 
       // Send suspension email once
       if (!inv.notifiedSuspendedAt) {
-        const mail = suspendedEmail(user, inv);
-        try {
-          const { error } = await resend.emails.send({
-            from: "Salon Central Billing <noreply@saloncentral.xyz>",
-            replyTo: "support@saloncentral.xyz",
-            to: [user.email],
-            subject: mail.subject,
-            html: mail.html,
-            text: mail.text,
-          });
-          if (!error) {
-            await stampInvoiceNotification(inv.id, "notified_suspended_at");
-            emailsSent++;
-            console.log(`[billing] suspension email → ${user.email}`);
-          }
-        } catch (e) {
-          console.error(`[billing] suspension email exception for ${user.email}:`, e);
+        if (await notify(resend, wa, user, suspendedEmail(user, inv), "suspended")) {
+          await stampInvoiceNotification(inv.id, "notified_suspended_at");
+          emailsSent++;
         }
       }
     }
