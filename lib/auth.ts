@@ -231,16 +231,17 @@ export async function updateCurrentPassword(currentPassword: string, nextPasswor
  * expired session surfaces as a re-login prompt instead of days of silently
  * un-synced data.
  */
-export async function checkServerSession(): Promise<boolean> {
-  if (!canUseStorage()) return true;
+export async function checkServerSession(): Promise<"ok" | "expired" | "frozen"> {
+  if (!canUseStorage()) return "ok";
   try {
     const res = await fetch("/api/auth/user", { cache: "no-store", credentials: "same-origin" });
-    if (res.status === 401) return false;
-    const data = await res.json() as { ok?: boolean };
-    return data.ok === true;
+    if (res.status === 401) return "expired";
+    const data = await res.json() as { ok?: boolean; frozen?: boolean };
+    if (data.frozen) return "frozen";
+    return data.ok === true ? "ok" : "expired";
   } catch {
     // Network hiccup, not a session problem — don't force a sign-out for it.
-    return true;
+    return "ok";
   }
 }
 

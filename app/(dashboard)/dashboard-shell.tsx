@@ -736,16 +736,32 @@ export default function DashboardShell({ children }: { children: React.ReactNode
     if (!isReady) return;
     let cancelled = false;
 
+    let last = 0;
     async function verify() {
-      const alive = await checkServerSession();
-      if (cancelled || alive) return;
+      // Throttled: focus + visibilitychange + pageshow often fire together on resume.
+      if (document.visibilityState !== "visible" || Date.now() - last < 30_000) return;
+      last = Date.now();
+      const status = await checkServerSession();
+      if (cancelled || status === "ok") return;
       await signOut();
-      router.replace("/sign-in?expired=1");
+      router.replace(status === "frozen" ? "/sign-in?error=account_frozen" : "/sign-in?expired=1");
     }
 
+    // An installed (PWA) app is suspended in the background and its timers stop, so
+    // also re-check whenever it's reopened or brought back to the front — a frozen
+    // account gets signed out the moment the app is opened, not up to 5 min later.
     verify();
-    const interval = window.setInterval(verify, 30 * 60 * 1000);
-    return () => { cancelled = true; window.clearInterval(interval); };
+    const interval = window.setInterval(verify, 5 * 60 * 1000);
+    document.addEventListener("visibilitychange", verify);
+    window.addEventListener("focus", verify);
+    window.addEventListener("pageshow", verify);
+    return () => {
+      cancelled = true;
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", verify);
+      window.removeEventListener("focus", verify);
+      window.removeEventListener("pageshow", verify);
+    };
   }, [isReady, router]);
 
   // Plan refresh — the plan is cached in this browser and otherwise only re-read
