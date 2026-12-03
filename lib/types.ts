@@ -347,6 +347,8 @@ export interface AppointmentGuest {
   serviceNames: string[];
   /** Index-aligned with `serviceIds`. */
   servicePrices: number[];
+  /** Who did each of this guest's services, index-aligned with `serviceIds` ("" = split evenly). */
+  serviceStaffIds?: string[];
 }
 
 export interface AppointmentFeedback {

@@ -220,13 +220,14 @@ export default function POSPage() {
         if (client) setSelectedClient(client);
 
         // Set staff
-        setSelectedStaffIds(appointmentStaffIds(appt).filter(id => allStaff.some(s => s.id === id)));
+        // Multi-day: everyone booked on any day, so each day's lines can name its stylist.
+        setSelectedStaffIds([...new Set([appt, ...bookingDays].flatMap(appointmentStaffIds))].filter(id => allStaff.some(s => s.id === id)));
 
         // Build cart from appointment services
         // Each person booked on the appointment keeps their own lines on the bill.
         const bookedLines = bookingDays.flatMap(day => [
           { guestName: "", ids: day.serviceIds, names: day.serviceNames, prices: day.servicePrices, doneBy: day.serviceStaffIds, day },
-          ...(day.guests ?? []).map(g => ({ guestName: g.name, ids: g.serviceIds, names: g.serviceNames, prices: g.servicePrices, day })),
+          ...(day.guests ?? []).map(g => ({ guestName: g.name, ids: g.serviceIds, names: g.serviceNames, prices: g.servicePrices, doneBy: g.serviceStaffIds, day })),
         ]);
         const cartEntries: CartEntry[] = bookedLines.flatMap(line => line.ids
           .map((svcId, idx) => {
@@ -245,7 +246,9 @@ export default function POSPage() {
               basePrice: svc?.price ?? price,
               total:     price,
               ...(line.guestName ? { guestName: line.guestName } : {}),
-              ...("doneBy" in line && line.doneBy?.[idx] ? { staffId: line.doneBy[idx] } : {}),
+              // Who did it: picked at booking, else — on a multi-day booking — that day's only stylist.
+              ...(line.doneBy?.[idx] ? { staffId: line.doneBy[idx] }
+                : isMultiDay && appointmentStaffIds(line.day).length === 1 ? { staffId: line.day.staffId } : {}),
             };
           }))
           .filter(e => e.unitPrice > 0);
@@ -259,7 +262,7 @@ export default function POSPage() {
             const match = entry.name.match(/^(.*) \((Day .*)\)$/);
             const baseName = match?.[1] ?? entry.name;
             const dayLabel = match?.[2] ?? "";
-            const key = `${entry.guestName ?? ""}|${entry.itemId}|${entry.unitPrice}`;
+            const key = `${entry.guestName ?? ""}|${entry.itemId}|${entry.unitPrice}|${entry.staffId ?? ""}`;
             const existing = merged.get(key);
             if (existing) {
               existing.entry.qty += 1;

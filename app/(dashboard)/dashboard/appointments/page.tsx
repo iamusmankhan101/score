@@ -969,7 +969,7 @@ function extraStylistsLabel(appt: Appointment): string {
 type DayForm = {
   date: string; startTime: string; staffId: string; extraStaffIds: string[];
   serviceIds: string[]; prices: Record<string, string>;
-  /** Main client's services: who does each (service id → staff id) when several staff are booked. */
+  /** Who does each service when several staff are booked: `${guestKey}|${serviceId}` → staff id ("" key = main client). */
   doneBy?: Record<string, string>;
   /** Related people seen in the same visit and billed together with the main client. */
   guests: { key: string; clientId?: string; name: string; phone: string; serviceIds: string[]; prices: Record<string, string> }[];
@@ -1275,6 +1275,14 @@ function CreateModal({ onClose, onAdd, clients, staffList, allServices, prefill 
       .map((g) => ({ ...g, dayIndex: di })));
     const { guests: resolvedGuests, newClients: newGuestClients } = resolveGuestClientIds(flatGuests, days[0].date || new Date().toISOString().split("T")[0]);
 
+    // Who does each service, index-aligned with `svcs`. Only staff still on the
+    // booking count; anything else is split evenly.
+    const doneByIds = (d: DayForm, extras: Staff[], guestKey: string, svcs: Service[]) => {
+      if (extras.length === 0) return {};
+      const team = [d.staffId, ...extras.map((s) => s.id)];
+      const ids = svcs.map((s) => { const v = d.doneBy?.[`${guestKey}|${s.id}`] ?? ""; return team.includes(v) ? v : ""; });
+      return ids.some(Boolean) ? { serviceStaffIds: ids } : {};
+    };
     const appts: Appointment[] = days.map((d, i) => {
       const staffObj = staffList.find((s) => s.id === d.staffId);
       // A team service already names its team through the service; extra
@@ -1294,6 +1302,7 @@ function CreateModal({ onClose, onAdd, clients, staffList, allServices, prefill 
             serviceIds: gsvcs.map((s) => s.id),
             serviceNames: gsvcs.map((s) => s.name),
             servicePrices: gsvcs.map((s) => personServicePrice(g.prices, s)),
+            ...doneByIds(d, extras, g.key, gsvcs),
           };
         });
       return {
@@ -1310,12 +1319,7 @@ function CreateModal({ onClose, onAdd, clients, staffList, allServices, prefill 
         serviceIds: svcs.map((s) => s.id),
         serviceNames: svcs.map((s) => s.name),
         servicePrices: prices,
-        ...(() => {
-          // Only names still on the booking count; the rest are split evenly.
-          const team = [d.staffId, ...extras.map((s) => s.id)];
-          const ids = svcs.map((s) => (extras.length > 0 && team.includes(d.doneBy?.[s.id] ?? "") ? d.doneBy![s.id] : ""));
-          return ids.some(Boolean) ? { serviceStaffIds: ids } : {};
-        })(),
+        ...doneByIds(d, extras, "", svcs),
         date: d.date,
         startTime: d.startTime,
         endTime: addMinutes(d.startTime, allServicesForDay(d).reduce((sum, s) => sum + s.durationMin, 0)),
@@ -1623,19 +1627,21 @@ function CreateModal({ onClose, onAdd, clients, staffList, allServices, prefill 
               {day.extraStaffIds.length > 0 && (
                 <div style={{ fontSize: 11, color: "#9898b0", marginTop: 6 }}>The booking shows on each {clinic ? "doctor" : "stylist"}&apos;s calendar. Pick who does each service below — each gets commission on their own services; any left on &quot;Split equally&quot; is shared.</div>
               )}
-              {day.extraStaffIds.length > 0 && servicesForDay(day).length > 0 && (
+              {day.extraStaffIds.length > 0 && (
                 <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 8 }}>
-                  {servicesForDay(day).map((sv) => (
-                    <label key={sv.id} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, fontSize: 12, fontWeight: 600, color: "#4a4a6a" }}>
-                      <span>{sv.name}</span>
-                      <select value={[day.staffId, ...day.extraStaffIds].includes(day.doneBy?.[sv.id] ?? "") ? day.doneBy![sv.id] : ""}
-                        onChange={(e) => updateDay((d) => ({ ...d, doneBy: { ...d.doneBy, [sv.id]: e.target.value } }))}
-                        style={{ ...selectStyle, width: "auto", minWidth: 150, padding: "6px 10px", fontSize: 12 }}>
-                        <option value="">Split equally</option>
-                        {[day.staffId, ...day.extraStaffIds].map((id) => <option key={id} value={id}>{staffList.find((s) => s.id === id)?.name ?? ""}</option>)}
-                      </select>
-                    </label>
-                  ))}
+                  {[{ key: "", name: "", svcs: servicesForDay(day) }, ...day.guests.filter((g) => g.name.trim()).map((g) => ({ key: g.key, name: g.name.trim(), svcs: lookupServices(g.serviceIds) }))]
+                    .flatMap((p) => p.svcs.map((sv) => ({ k: `${p.key}|${sv.id}`, label: p.name ? `${p.name}: ${sv.name}` : sv.name })))
+                    .map(({ k, label }) => (
+                      <label key={k} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, fontSize: 12, fontWeight: 600, color: "#4a4a6a" }}>
+                        <span>{label}</span>
+                        <select value={[day.staffId, ...day.extraStaffIds].includes(day.doneBy?.[k] ?? "") ? day.doneBy![k] : ""}
+                          onChange={(e) => updateDay((d) => ({ ...d, doneBy: { ...d.doneBy, [k]: e.target.value } }))}
+                          style={{ ...selectStyle, width: "auto", minWidth: 150, padding: "6px 10px", fontSize: 12 }}>
+                          <option value="">Split equally</option>
+                          {[day.staffId, ...day.extraStaffIds].map((id) => <option key={id} value={id}>{staffList.find((s) => s.id === id)?.name ?? ""}</option>)}
+                        </select>
+                      </label>
+                    ))}
                 </div>
               )}
             </FormField>
