@@ -877,6 +877,28 @@ function SalonAccountsPanel() {
     }
   }
 
+  // Same lock as an unpaid invoice: the owner sees the payment lock screen until unsuspended.
+  async function suspend(row: BillingUserRow) {
+    if (unsuspendingId) return;
+    const reason = window.prompt(`Suspend ${row.salonName}? They'll see the account-suspended screen until you unsuspend.\n\nReason (shown to the salon):`, "Payment overdue");
+    if (reason === null) return;
+    setUnsuspendingId(row.id);
+    try {
+      const res = await fetch("/api/billing/suspend", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ userId: row.id, reason }),
+      });
+      const data = await res.json();
+      if (!data.ok) throw new Error(data.error || "Failed to suspend account");
+      setRows((prev) => prev.map((r) => (r.id === row.id ? { ...r, suspended: true, suspensionReason: data.reason } : r)));
+    } catch (e) {
+      window.alert(e instanceof Error ? e.message : "Failed to suspend account");
+    } finally {
+      setUnsuspendingId(null);
+    }
+  }
+
   function handleNoticeSaved(userId: string, paymentNotice: BillingUserRow["paymentNotice"]) {
     setRows((prev) => prev.map((r) => (r.id === userId ? { ...r, paymentNotice } : r)));
   }
@@ -934,7 +956,14 @@ function SalonAccountsPanel() {
                     </button>
                   </>
                 ) : (
-                  <span style={{ display: "inline-flex", alignItems: "center", gap: 4, padding: "3px 8px", borderRadius: 16, background: "#ecfdf5", border: "1px solid #6ee7b7", fontSize: 10, fontWeight: 700, color: "#059669" }}>Active</span>
+                  <>
+                    <span style={{ display: "inline-flex", alignItems: "center", gap: 4, padding: "3px 8px", borderRadius: 16, background: "#ecfdf5", border: "1px solid #6ee7b7", fontSize: 10, fontWeight: 700, color: "#059669" }}>Active</span>
+                    <button onClick={() => suspend(row)} disabled={!!unsuspendingId}
+                      title="Suspend this salon — shows them the account-suspended screen"
+                      style={{ display: "inline-flex", alignItems: "center", gap: 4, padding: "4px 10px", borderRadius: 8, border: "1px solid #fecaca", background: unsuspendingId === row.id ? "#e4e4ee" : "#fff", color: "#dc2626", fontSize: 10, fontWeight: 800, cursor: unsuspendingId ? "not-allowed" : "pointer", whiteSpace: "nowrap" }}>
+                      <Ban size={10} /> {unsuspendingId === row.id ? "Suspending…" : "Suspend"}
+                    </button>
+                  </>
                 )}
               </div>
               <PriceCell row={row} onSaved={handleSaved} />

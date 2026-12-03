@@ -49,7 +49,7 @@ function playChime() {
 
 // ─── Suspension gate overlay ──────────────────────────────────────────────────
 
-function SuspensionGate({ reason }: { reason: string | null }) {
+function SuspensionGate({ reason, staff = false }: { reason: string | null; staff?: boolean }) {
   return (
     <div style={{
       position: "fixed", inset: 0, zIndex: 999,
@@ -77,10 +77,17 @@ function SuspensionGate({ reason }: { reason: string | null }) {
 
         {/* Body */}
         <div style={{ padding: "28px 32px" }}>
+          {staff ? (
+          <p style={{ fontSize: 14, color: "#4a4a6a", lineHeight: 1.75, margin: "0 0 20px" }}>
+            This salon&apos;s Salon Central account has been <strong style={{ color: "#dc2626" }}>suspended</strong>.
+            Please ask the salon owner to contact Salon Central. Access will return as soon as it&apos;s restored.
+          </p>
+          ) : (
           <p style={{ fontSize: 14, color: "#4a4a6a", lineHeight: 1.75, margin: "0 0 20px" }}>
             Your Salon Central plan has been <strong style={{ color: "#dc2626" }}>suspended</strong> due to a missed invoice payment.
             Your data is safe — access will be restored within minutes of payment confirmation.
           </p>
+          )}
 
           {reason && (
             <div style={{ padding: "12px 14px", background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 10, fontSize: 12, color: "#991b1b", marginBottom: 20, lineHeight: 1.6 }}>
@@ -88,7 +95,7 @@ function SuspensionGate({ reason }: { reason: string | null }) {
             </div>
           )}
 
-          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+          {!staff && <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
             <Link
               href="/dashboard/billing"
               style={{
@@ -104,7 +111,7 @@ function SuspensionGate({ reason }: { reason: string | null }) {
               Submit your payment screenshot in Billing. Admin reviews within minutes.<br />
               Questions? Contact <strong>support@saloncentral.xyz</strong>
             </div>
-          </div>
+          </div>}
         </div>
       </div>
     </div>
@@ -594,6 +601,7 @@ export default function DashboardShell({ children }: { children: React.ReactNode
   }, []);
   const [suspended,  setSuspended]  = useState(false);
   const [suspReason, setSuspReason] = useState<string | null>(null);
+  const [suspStaff, setSuspStaff] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [toasts, setToasts] = useState<Array<WaLogEntry & { toastId: number }>>([]);
   const [bookingAlerts, setBookingAlerts] = useState<Array<{
@@ -844,15 +852,16 @@ export default function DashboardShell({ children }: { children: React.ReactNode
     checkInvoiceNotifications();
 
     // Check suspension status
-    if (user.role !== "staff") fetch(`/api/billing/status?userId=${encodeURIComponent(dataOwnerId)}`)
+    fetch(`/api/billing/status?userId=${encodeURIComponent(dataOwnerId)}`)
       .then((r) => r.json())
       .then((data: { ok: boolean; suspended?: boolean; reason?: string | null; paymentNotice?: { amount: number; dueDate: string; freezeDate?: string } | null }) => {
         if (data.ok && data.suspended) {
           setSuspended(true);
           setSuspReason(data.reason ?? null);
+          setSuspStaff(user.role === "staff");
         }
-        // Admin switched the "payment pending" banner on for this salon.
-        if (data.ok && data.paymentNotice) {
+        // Admin switched the "payment pending" banner on for this salon (owners only — staff can't pay).
+        if (data.ok && data.paymentNotice && user.role !== "staff") {
           adminNoticeShown.current = true;
           setUnpaidInvoice({ number: "Payment pending", amount: data.paymentNotice.amount, status: "due", dueDate: data.paymentNotice.dueDate, freezeDate: data.paymentNotice.freezeDate });
         }
@@ -1220,7 +1229,7 @@ export default function DashboardShell({ children }: { children: React.ReactNode
       )}
 
       {/* Suspension gate — shown over everything except the billing page */}
-      {suspended && !isBillingPage && <SuspensionGate reason={suspReason} />}
+      {suspended && (suspStaff || !isBillingPage) && <SuspensionGate reason={suspReason} staff={suspStaff} />}
 
       {/* Offline / unsynced indicator — renders nothing when there's nothing to say */}
       <OfflineStatus />
