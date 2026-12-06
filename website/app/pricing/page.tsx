@@ -18,7 +18,7 @@ export const metadata = pageMetadata({
 // Paddle: the USD base price (set in the Paddle dashboard) is converted to local currency.
 type PlanKey = "starter" | "pro" | "premium";
 const PK_PRICES: Record<PlanKey, number> = { starter: 3999, pro: 9499, premium: 12499 };
-const ANNUAL_DISCOUNT = 0.2; // annual billing = 20% off the monthly price (matches the yearly prices in Paddle)
+const ANNUAL_DISCOUNT = 0.35; // annual billing = 35% off the monthly price (matches the yearly prices in Paddle)
 // ─────────────────────────────────────────────────────────────────────────────
 
 const PLANS: { key: PlanKey; name: string }[] = [
@@ -59,7 +59,7 @@ export default async function PricingPage({ searchParams }: { searchParams: Prom
           <p>Simple pricing, shown in your local currency. Pick the plan that fits your salon or clinic.</p>
           <div className={styles.switch} role="group" aria-label="Billing period">
             <Link href={`/pricing?${c ? `c=${c}&` : ""}b=monthly`} scroll={false} className={!annual ? styles.active : ""}>Monthly</Link>
-            <Link href={`/pricing?${c ? `c=${c}&` : ""}b=annual`} scroll={false} className={annual ? styles.active : ""}>Annual · save 20%</Link>
+            <Link href={`/pricing?${c ? `c=${c}&` : ""}b=annual`} scroll={false} className={annual ? styles.active : ""}>Annual · save 35%</Link>
           </div>
         </section>
 

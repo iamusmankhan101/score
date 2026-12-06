@@ -140,12 +140,12 @@ type Props = {
   prices?: Record<string, number | null>; // fixed local prices (Pakistan); missing/null = Contact Sales
   symbol?: string;
   annual?: boolean;                        // show the discounted per-month price, billed yearly
-  discount?: number;                       // e.g. 0.2 = 20% off when annual (fixed local prices only)
+  discount?: number;                       // e.g. 0.35 = 35% off when annual (fixed local prices only)
   showHeader?: boolean;
   paddleCountry?: string;                  // set (even "") to use live Paddle prices + checkout instead of `prices`
 };
 
-export default function Pricing({ prices, symbol = "", annual = false, discount = 0.2, showHeader = true, paddleCountry }: Props) {
+export default function Pricing({ prices, symbol = "", annual = false, discount = 0.35, showHeader = true, paddleCountry }: Props) {
   const usePaddle = paddleCountry !== undefined;
   const { paddle, preview, failed } = usePaddlePrices(usePaddle, paddleCountry ?? "");
   const fmt = (n: number) => `${symbol}${n.toLocaleString("en-US")}`;
