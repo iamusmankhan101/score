@@ -59,7 +59,7 @@ export default async function PricingPage({ searchParams }: { searchParams: Prom
           <p>Simple pricing, shown in your local currency. Pick the plan that fits your salon or clinic.</p>
           <div className={styles.switch} role="group" aria-label="Billing period">
             <Link href={`/pricing?${c ? `c=${c}&` : ""}b=monthly`} scroll={false} className={!annual ? styles.active : ""}>Monthly</Link>
-            <Link href={`/pricing?${c ? `c=${c}&` : ""}b=annual`} scroll={false} className={annual ? styles.active : ""}>Annual · save 35%</Link>
+            <Link href={`/pricing?${c ? `c=${c}&` : ""}b=annual`} scroll={false} className={annual ? styles.active : ""}>Annual <span className={styles.save}>Save 35%</span></Link>
           </div>
         </section>
 
