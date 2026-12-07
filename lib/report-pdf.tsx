@@ -4,6 +4,7 @@ import {
 } from "@react-pdf/renderer";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import { staffSplit } from "./payouts";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -11,7 +12,10 @@ export interface ReportInvoice {
   number: string;
   clientName: string;
   staffName: string;
-  items: { description: string; type: string; qty: number; total: number }[];
+  staffId?: string;
+  /** Everyone on a shared sale, in staffName order. */
+  staffIds?: string[];
+  items: { description: string; type: string; qty: number; total: number; staffId?: string; sourceId?: string }[];
   discountAmount: number;
   total: number;
   paymentMethod: string;
@@ -218,10 +222,12 @@ function DailyReportPDF({ data, logo }: { data: DailyReportData; logo?: Buffer }
   // Staff performance
   const staffMap: Record<string, { count: number; revenue: number }> = {};
   for (const inv of paid) {
-    const name = inv.staffName || "Unassigned";
-    if (!staffMap[name]) staffMap[name] = { count: 0, revenue: 0 };
-    staffMap[name].count++;
-    staffMap[name].revenue += got(inv);
+    // A sale shared by several staff is split between them, same rule as commission.
+    for (const { name, amount } of staffSplit(inv, got(inv))) {
+      if (!staffMap[name]) staffMap[name] = { count: 0, revenue: 0 };
+      staffMap[name].count++;
+      staffMap[name].revenue += amount;
+    }
   }
   const staffEntries = Object.entries(staffMap).sort((a, b) => b[1].revenue - a[1].revenue);
 

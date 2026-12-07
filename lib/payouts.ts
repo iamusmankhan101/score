@@ -194,6 +194,26 @@ export function walkInShare(invoice: SalonInvoice, staffId: string, services: Se
 }
 
 /**
+ * Splits money taken on one sale between the staff on it, by the same rules as
+ * commission (lineShare): "done by" lines go to that person, the rest is shared
+ * evenly. For reports that list sales by stylist, so a shared sale is not
+ * credited wholly to whoever is named first. `staffName` lists everyone on the
+ * sale in `staffIds` order ("Sara, Ali").
+ */
+export type SplittableSale = Pick<SalonInvoice, "staffName" | "staffId" | "staffIds"> & { items?: { total: number; staffId?: string; type?: string; sourceId?: string }[] };
+export function staffSplit(sale: SplittableSale, amount: number, services: Service[] = []): { name: string; amount: number }[] {
+  const team = sale.staffIds?.length ? sale.staffIds : sale.staffId ? [sale.staffId] : [];
+  if (team.length <= 1) return [{ name: sale.staffName?.trim() || "Unassigned", amount }];
+  const names = (sale.staffName ?? "").split(",").map((n) => n.trim());
+  const items = (sale.items ?? []) as SalonInvoice["items"];
+  const marked = items.some((i) => i.staffId);
+  return team.map((id, idx) => ({
+    name: names[idx] || id,
+    amount: marked ? lineShare(items, amount, team, id, services) : amount / team.length,
+  }));
+}
+
+/**
  * Checkout bills whose lines say who did what, by appointment id. That bill is
  * what was actually done — guests' services and services added at the counter
  * included — so it splits the appointment's money instead of the services

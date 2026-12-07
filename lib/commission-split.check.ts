@@ -1,6 +1,6 @@
 // Self-check: commission follows who did each service — run: npx tsx lib/commission-split.check.ts
 import assert from "node:assert/strict";
-import { revenueInPeriod, staffRevenueFromAppointment, walkInShare } from "./payouts";
+import { revenueInPeriod, staffRevenueFromAppointment, staffSplit, walkInShare } from "./payouts";
 import type { Appointment, Service } from "./types";
 import type { SalonInvoice } from "./salon-invoices";
 
@@ -77,3 +77,10 @@ const merged = { ...multiBill, total: 16000, items: [
 assert.equal(revenueInPeriod(ref("sara"), days, services, "2026-12-01", "2026-12-31", [merged]), 16000);
 assert.equal(revenueInPeriod(ref("ali"), days, services, "2026-12-01", "2026-12-31", [merged]), 0);
 console.log("commission-split ok");
+
+// Daily report: a shared sale is split by "done by", not credited wholly to the first name.
+const shared = { staffName: "Sara, Ali", staffId: "sara", staffIds: ["sara", "ali"], items: [{ total: 8000, staffId: "sara" }, { total: 2000, staffId: "ali" }] };
+assert.deepEqual(staffSplit(shared, 5000), [{ name: "Sara", amount: 4000 }, { name: "Ali", amount: 1000 }]); // half received as advance
+assert.deepEqual(staffSplit({ ...shared, items: [{ total: 10000 }] }, 10000), [{ name: "Sara", amount: 5000 }, { name: "Ali", amount: 5000 }]);
+assert.deepEqual(staffSplit({ staffName: "Sara", staffId: "sara" }, 3000), [{ name: "Sara", amount: 3000 }]);
+assert.deepEqual(staffSplit({ staffName: "" }, 3000), [{ name: "Unassigned", amount: 3000 }]);

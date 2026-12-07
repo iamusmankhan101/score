@@ -13,6 +13,7 @@ import { Resend } from "resend";
 import { db } from "@/lib/db";
 import { getAllActiveBillingUsers } from "@/lib/billing-db";
 import { generateDailyReportPdf } from "@/lib/report-pdf";
+import { staffSplit } from "@/lib/payouts";
 import { brandLogo } from "@/lib/email-logo";
 import { linkBalanceReceipts, revenueAmount } from "@/lib/invoice-revenue";
 
@@ -271,10 +272,12 @@ function buildReportEmail(
   // Staff performance
   const staffMap: Record<string, { count: number; revenue: number }> = {};
   for (const inv of paid) {
-    const s = inv.staffName || "Unassigned";
-    if (!staffMap[s]) staffMap[s] = { count: 0, revenue: 0 };
-    staffMap[s].count++;
-    staffMap[s].revenue += revenueAmount(inv);
+    // A sale shared by several staff is split between them (lib/payouts.ts staffSplit).
+    for (const { name, amount } of staffSplit(inv, revenueAmount(inv))) {
+      if (!staffMap[name]) staffMap[name] = { count: 0, revenue: 0 };
+      staffMap[name].count++;
+      staffMap[name].revenue += amount;
+    }
   }
   const staffRows = Object.entries(staffMap).sort((a, b) => b[1].revenue - a[1].revenue);
 
