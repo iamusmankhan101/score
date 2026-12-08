@@ -504,6 +504,8 @@ export function syncWalletPass(clientId: string, client?: unknown): void {
 
 // ─── Outbox flush ────────────────────────────────────────────────────────────
 
+let pendingFlush: Promise<number> | null = null;
+
 /**
  * Pushes everything the outbox still owes Turso.
  *
@@ -516,6 +518,16 @@ export function syncWalletPass(clientId: string, client?: unknown): void {
  * Returns the number of entries that landed. Entries that fail stay queued.
  */
 export async function flushPendingWrites(): Promise<number> {
+  if (pendingFlush) return pendingFlush;
+  pendingFlush = flushPendingWritesOnce();
+  try {
+    return await pendingFlush;
+  } finally {
+    pendingFlush = null;
+  }
+}
+
+async function flushPendingWritesOnce(): Promise<number> {
   if (typeof window === "undefined") return 0;
   if (!getCurrentUser()) return 0;
 

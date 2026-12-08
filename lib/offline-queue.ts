@@ -62,6 +62,17 @@ function read(): Record<string, StoredEntry> {
   }
 }
 
+function isPendingWrite(value: unknown): value is PendingWrite {
+  if (!value || typeof value !== "object") return false;
+  const write = value as Record<string, unknown>;
+  if (write.kind === "settings") return true;
+  if (write.kind === "entity" || write.kind === "loyalty") {
+    return (write.locationId === undefined || typeof write.locationId === "string")
+      && (write.kind === "loyalty" || typeof write.entity === "string");
+  }
+  return false;
+}
+
 function write(entries: Record<string, StoredEntry>): void {
   if (typeof window === "undefined") return;
   try {
@@ -95,11 +106,13 @@ export function clearPending(w: PendingWrite): void {
 }
 
 export function listPending(): PendingWrite[] {
-  return Object.values(read()).map((e) => e.write);
+  return Object.values(read())
+    .map((e) => e?.write)
+    .filter(isPendingWrite);
 }
 
 export function pendingCount(): number {
-  return Object.keys(read()).length;
+  return listPending().length;
 }
 
 /** ISO timestamp of the oldest unsynced change, or null when nothing is queued. */

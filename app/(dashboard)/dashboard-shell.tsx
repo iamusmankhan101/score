@@ -11,7 +11,7 @@ import OfflineStatus from "@/components/offline-status";
 import { getCurrentUser, checkServerSession, signOut, type AuthUser } from "@/lib/auth";
 import { applyAppearanceSettings, SETTINGS_CHANGED_EVENT, reloadSettings, settingsStore } from "@/lib/settings-store";
 import { runWhatsAppScheduler } from "@/lib/whatsapp-scheduler";
-import { startOfflineFlush, syncFromDB, syncLocalDataToDB } from "@/lib/turso-sync";
+import { flushPendingWrites, startOfflineFlush, syncFromDB, syncLocalDataToDB } from "@/lib/turso-sync";
 import { checkInvoiceNotifications } from "@/lib/invoice-notifier";
 import { getStoredInventory, getStoredStaff, getStoredServices } from "@/lib/storage";
 import { getActiveSection, setActiveSection, getSectionOptions } from "@/lib/sections";
@@ -849,6 +849,32 @@ export default function DashboardShell({ children }: { children: React.ReactNode
           .catch(() => { /* fail open */ });
       }
     });
+
+    // Keep an open dashboard fresh across devices without requiring a reload.
+    // The guard prevents the timer from racing the initial sync or another tick,
+    // and visibility/online checks avoid background requests and offline retries.
+    let autoSyncRunning = false;
+    const autoSync = async () => {
+      if (autoSyncRunning || document.visibilityState !== "visible" || !navigator.onLine) return;
+      autoSyncRunning = true;
+      try {
+        await flushPendingWrites();
+        await syncFromDB();
+        await syncLocalDataToDB();
+        reloadSettings();
+        window.dispatchEvent(new CustomEvent(SETTINGS_CHANGED_EVENT));
+      } catch {
+        // The local cache remains usable; the next tick/reconnect will retry.
+      } finally {
+        autoSyncRunning = false;
+      }
+    };
+    const autoSyncTimer = window.setInterval(() => { void autoSync(); }, 60_000);
+    // Installed PWAs commonly resume without a full page reload. Sync as soon
+    // as the app becomes usable again instead of waiting for the next minute.
+    const syncOnResume = () => { void autoSync(); };
+    document.addEventListener("visibilitychange", syncOnResume);
+    window.addEventListener("online", syncOnResume);
     checkInvoiceNotifications();
 
     // Check suspension status
@@ -867,6 +893,11 @@ export default function DashboardShell({ children }: { children: React.ReactNode
         }
       })
       .catch(() => { /* fail open */ });
+    return () => {
+      window.clearInterval(autoSyncTimer);
+      document.removeEventListener("visibilitychange", syncOnResume);
+      window.removeEventListener("online", syncOnResume);
+    };
   }, [isReady, isAdmin]);
 
   // WhatsApp scheduler — first run is triggered by syncFromDB.then() above

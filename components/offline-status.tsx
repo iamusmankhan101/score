@@ -27,6 +27,7 @@ export default function OfflineStatus() {
   const [online, setOnline] = useState(true);
   const [pending, setPending] = useState(0);
   const [flushing, setFlushing] = useState(false);
+  const [syncError, setSyncError] = useState(false);
 
   const refresh = useCallback(() => setPending(pendingCount()), []);
 
@@ -54,8 +55,11 @@ export default function OfflineStatus() {
 
   const retry = useCallback(async () => {
     setFlushing(true);
+    setSyncError(false);
     try {
-      await flushPendingWrites();
+      const before = pendingCount();
+      const flushed = await flushPendingWrites();
+      setSyncError(before > 0 && flushed === 0);
     } finally {
       setFlushing(false);
       refresh();
@@ -97,7 +101,7 @@ export default function OfflineStatus() {
     >
       {offline ? <WifiOff size={15} style={{ flexShrink: 0 }} /> : <CloudOff size={15} style={{ flexShrink: 0 }} />}
       <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-        {label}
+        {syncError ? `${label} — please try again` : label}
       </span>
       {/* Retrying by hand only makes sense once the connection is back —
           offline it would just fail fast and look broken. */}
