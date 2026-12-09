@@ -11,7 +11,7 @@ import {
   ScanBarcode, Lock, PauseCircle, PlayCircle, Camera, CalendarPlus,
 } from "lucide-react";
 import { EasypaisaLogo, JazzCashLogo } from "@/components/wallet-logos";
-import { applyReferral, awardPoints, redeemPoints, redeemStamps, stampCardSize, stampProgressLine, stampReward, stampsOn, type LoyaltySettings } from "@/lib/loyalty";
+import { applyReferral, awardPoints, redeemPoints, redeemStamps, stampCardSize, stampProgressLine, stampReward, stampsOn, getTier, TIER_META, type LoyaltySettings } from "@/lib/loyalty";
 import SalonInvoicePrint from "@/components/salon-invoice-print";
 import SalonInvoiceEdit from "@/components/salon-invoice-edit";
 import {
@@ -32,7 +32,7 @@ import { newGuestClient } from "@/lib/appointment-credit";
 import { usePharmacy, PHARMACY_LABELS } from "@/lib/pharmacy";
 import { queueInvoiceReceipt } from "@/lib/whatsapp-receipt";
 import { getCurrentPlan } from "@/lib/plan-limits";
-import { getDefaultLocationId } from "@/lib/locations";
+import { getDefaultLocationId, locationName } from "@/lib/locations";
 import { getSectionOptions, getActiveSection, inSection } from "@/lib/sections";
 import type { Service, Client, InventoryItem, Staff, PaymentMethod, Appointment } from "@/lib/types";
 import { settleServiceConsumption } from "@/lib/inventory-consumption";
@@ -1324,8 +1324,21 @@ export default function POSPage() {
       )}
 
       {/* ══ SUCCESS BANNER ══ */}
+      {completed && lastInvoice && <MobileReceipt
+        invoice={lastInvoice}
+        salonName={salon.name}
+        staffName={(id) => staff.find((st) => st.id === id)?.name}
+        payLabel={PAY_METHODS.find((p) => p.value === lastInvoice.paymentMethod)?.label ?? ""}
+        onDone={startNewSale}
+        onPrint={() => setPrintInvoice(lastInvoice)}
+        onWhatsApp={selectedClient?.phone && lastInvoice.status !== "unpaid" && (posPlan.whatsapp || posPlan.id === "starter")
+          ? () => posPlan.whatsapp ? sendReceiptWA(lastInvoice, selectedClient) : sharePdfToWhatsApp(lastInvoice, selectedClient)
+          : undefined}
+        waNote={waStatus === "sent" ? "Sent on WhatsApp" : waStatus === "queued" ? "WhatsApp queued" : waStatus === "sending" ? "Sending…" : waStatus === "failed" ? "WhatsApp failed" : waPdfStatus === "downloaded" ? "PDF downloaded — attach it in the chat" : ""}
+        syncFailed={syncFailed}
+      />}
       {completed && lastInvoice && (
-        <div style={{
+        <div className="desktop-only" style={{
           background: (lastInvoice.status === "unpaid" || (!!lastInvoice.creditSale && lastInvoice.status === "partial")) ? "linear-gradient(135deg,#fffbeb,#fef9c3)" : "linear-gradient(135deg,#ecfdf5,#f0fdf4)",
           borderBottom: `2px solid ${(lastInvoice.status === "unpaid" || (!!lastInvoice.creditSale && lastInvoice.status === "partial")) ? "#fcd34d" : "#6ee7b7"}`,
           display: "flex", alignItems: "center", padding: "12px 24px", gap: 14, flexShrink: 0,
@@ -1913,6 +1926,31 @@ export default function POSPage() {
             )}
           </div>
 
+          {/* Phones: who is paying, then "Items · + Add item" */}
+          {selectedClient?.id && (() => {
+            const tier = getTier(selectedClient.loyaltyPointsEarned ?? 0, loyaltySettings);
+            const initials = selectedClient.name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase();
+            return (
+              <div className="mobile-only mobile-only-flex m-card" style={{ alignItems: "center", gap: 12, padding: 14, margin: "12px 12px 0" }}>
+                <span className="m-avatar">{initials}</span>
+                <span style={{ flex: 1, minWidth: 0 }}>
+                  <span className="m-ellipsis" style={{ display: "block", fontSize: 17, fontWeight: 700, color: "#111118" }}>{selectedClient.name}</span>
+                  <span className="m-ellipsis" style={{ display: "block", fontSize: 13, color: "#6b7280", marginTop: 2 }}>
+                    {[tier !== "none" && loyaltySettings.enabled ? `${TIER_META[tier].label} member` : selectedClient.phone, loyaltySettings.enabled ? `${availableLoyaltyPts.toLocaleString()} pts` : ""].filter(Boolean).join(" · ")}
+                  </span>
+                </span>
+              </div>
+            );
+          })()}
+          {cart.length > 0 && (
+            <div className="mobile-only mobile-only-flex" style={{ alignItems: "center", justifyContent: "space-between", padding: "16px 16px 0" }}>
+              <span style={{ fontSize: 16, fontWeight: 700, color: "#2b2b38" }}>Items</span>
+              <button type="button" className="m-link" onClick={() => setPosTab("catalog")} style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                <Plus size={16} /> Add item
+              </button>
+            </div>
+          )}
+
           {/* Cart items */}
           <div style={{ flex: cart.length === 0 ? 1 : "0 0 auto", minHeight: 0, overflowY: "visible", padding: "10px 12px", display: "flex", flexDirection: "column", gap: 12 }}>
             {cart.length === 0 ? (
@@ -1929,10 +1967,10 @@ export default function POSPage() {
               cart.map(entry => {
                 const c = entry.type === "service" ? "#7C3AED" : "#d97706";
                 return (
-                  <div key={entry.cartId}
+                  <div key={entry.cartId} className="pos-cart-item"
                     style={{ borderRadius: 12, border: "1.5px solid #eaeaf4", background: "#fafafe", overflow: "hidden", flexShrink: 0 }}>
                     {/* Color bar */}
-                    <div style={{ height: 3, background: c }} />
+                    <div className="pos-cart-item-bar" style={{ height: 3, background: c }} />
                     <div style={{ padding: "14px 12px 16px" }}>
                       {/* Name row */}
                       <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 6, marginBottom: 14 }}>
@@ -2273,7 +2311,7 @@ export default function POSPage() {
               </div>
 
               {/* Total box */}
-              <div style={{ borderRadius: 13, background: "linear-gradient(135deg,#5B21B6,#9333EA)", padding: "12px 16px", marginBottom: 12, display: "flex", justifyContent: "space-between", alignItems: "center", boxShadow: "0 4px 16px rgba(91,33,182,0.3)" }}>
+              <div className="pos-total" style={{ borderRadius: 13, background: "linear-gradient(135deg,#5B21B6,#9333EA)", padding: "12px 16px", marginBottom: 12, display: "flex", justifyContent: "space-between", alignItems: "center", boxShadow: "0 4px 16px rgba(91,33,182,0.3)" }}>
                 <div>
                   <div style={{ fontSize: 11, fontWeight: 600, color: "rgba(255,255,255,0.7)", marginBottom: 2 }}>TOTAL AMOUNT</div>
                   <div style={{ fontSize: 26, fontWeight: 900, color: "#fff", letterSpacing: "-0.5px", lineHeight: 1 }}>{pkr(total)}</div>
@@ -2300,7 +2338,7 @@ export default function POSPage() {
               {/* Payment methods */}
               <div style={{ marginBottom: 12 }}>
                 <div style={{ fontSize: 10, fontWeight: 800, color: "#9999b0", textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: 7 }}>Payment Method</div>
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 6 }}>
+                <div className="pos-pay-grid" style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 6 }}>
                   {PAY_METHODS.map(pm => {
                     const Icon = pm.icon;
                     const sel = payMethod === pm.value;
@@ -2489,7 +2527,7 @@ export default function POSPage() {
                 </div>
               )}
               {/* Complete button */}
-              <button type="button" onClick={completeSale} disabled={completing || hasUnpricedLine || noPaymentSelected || advanceNoPhone || packageWithoutClient || packageOverdrawn || membershipOverdrawn}
+              <button type="button" className="pos-complete" onClick={completeSale} disabled={completing || hasUnpricedLine || noPaymentSelected || advanceNoPhone || packageWithoutClient || packageOverdrawn || membershipOverdrawn}
                 style={{
                   width: "100%", padding: "14px 0", borderRadius: 13, border: "none",
                   background: (completing || hasUnpricedLine || noPaymentSelected || advanceNoPhone || cardNoTerminal || packageWithoutClient || packageOverdrawn || membershipOverdrawn) ? "#e8e8f0" : isCredit ? "linear-gradient(135deg,#d97706,#f59e0b)" : "linear-gradient(135deg,#5B21B6,#9333EA)",
@@ -2506,7 +2544,13 @@ export default function POSPage() {
                   ? <><RefreshCw size={16} style={{ animation: "spin 1s linear infinite" }} /> Processing…</>
                   : isCredit
                     ? <><Clock size={17} /> Create Credit Invoice{creditPaid > 0 ? ` · ${pkr(creditPaid)} paid` : ""}</>
-                    : <><ReceiptText size={17} /> Complete Sale &amp; Print</>
+                    : <>
+                        <span className="desktop-only" style={{ display: "inline-flex", alignItems: "center", gap: 9 }}><ReceiptText size={17} /> Complete Sale &amp; Print</span>
+                        <span className="mobile-only mobile-only-flex" style={{ flex: 1, alignItems: "center", justifyContent: "space-between", padding: "0 20px" }}>
+                          <span>{selectedPayMethod ? `Charge with ${selectedPayMethod.label}` : "Charge"}</span>
+                          <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>{pkr(total)} <ChevronRight size={18} /></span>
+                        </span>
+                      </>
                 }
               </button>
 
@@ -2582,6 +2626,100 @@ export default function POSPage() {
         ::-webkit-scrollbar-thumb { background: #e0e0f0; border-radius: 99px; }
         ::-webkit-scrollbar-thumb:hover { background: #c8c8e0; }
       `}</style>
+    </div>
+  );
+}
+
+/* ── Phone receipt after a sale (design: "Payment received") ───────────────── */
+function MobileReceipt({ invoice, salonName, staffName, payLabel, onDone, onPrint, onWhatsApp, waNote, syncFailed }: {
+  invoice: SalonInvoice; salonName: string; staffName: (id: string) => string | undefined; payLabel: string;
+  onDone: () => void; onPrint: () => void; onWhatsApp?: () => void; waNote: string; syncFailed: boolean;
+}) {
+  const credit = invoice.status === "unpaid" || (!!invoice.creditSale && invoice.status === "partial");
+  const money = (n: number) => `PKR ${Math.round(n).toLocaleString()}`;
+  const when = new Date(invoice.createdAt || `${invoice.date}T12:00:00`);
+  const discounts = (invoice.discountAmount || 0) + (invoice.discount2Amount || 0);
+  const dash = { borderTop: "1.5px dashed #e5e5ec", margin: "16px 0" } as const;
+  const row = { display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 12 } as const;
+  return (
+    <div className="mobile-only" style={{ position: "fixed", inset: 0, zIndex: 60, background: "#f7f7f9", overflowY: "auto", paddingBottom: 110 }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "calc(14px + env(safe-area-inset-top, 0px)) 18px 0" }}>
+        <button type="button" className="m-icon-btn" onClick={onDone} aria-label="New sale"><ChevronRight size={22} style={{ transform: "rotate(180deg)" }} /></button>
+        <span style={{ fontSize: 19, fontWeight: 700, color: "#111118" }}>Invoice</span>
+        <button type="button" className="m-icon-btn" onClick={onPrint} aria-label="Print"><Printer size={20} /></button>
+      </div>
+
+      <div style={{ textAlign: "center", padding: "18px 18px 22px" }}>
+        <span style={{ width: 64, height: 64, borderRadius: "50%", background: credit ? "#fef3c7" : "#d1fae5", color: credit ? "#b45309" : "#047857", display: "inline-grid", placeItems: "center" }}>
+          {credit ? <Clock size={30} /> : <CheckCircle2 size={30} />}
+        </span>
+        <div style={{ fontSize: 24, fontWeight: 700, color: "#111118", marginTop: 12, letterSpacing: "-0.02em" }}>{credit ? "Credit invoice created" : "Payment received"}</div>
+        <div style={{ fontSize: 14, color: "#6b7280", marginTop: 4 }}>
+          {credit ? `${money(invoice.total - (invoice.advanceAmount ?? 0))} still due` : `${money(invoice.total)}${payLabel ? ` via ${payLabel}` : ""}`}
+        </div>
+        {syncFailed && <div style={{ fontSize: 12.5, color: "#dc2626", fontWeight: 700, marginTop: 6 }}>Not synced to server yet — saved on this device</div>}
+      </div>
+
+      <div className="m-card" style={{ margin: "0 18px", padding: 20 }}>
+        <div style={row}>
+          <div style={{ minWidth: 0 }}>
+            <div className="m-ellipsis" style={{ fontSize: 18, fontWeight: 700, color: "#111118" }}>{salonName}</div>
+            <div className="m-ellipsis" style={{ fontSize: 13, color: "#6b7280", marginTop: 2 }}>{locationName()}</div>
+          </div>
+          <div style={{ textAlign: "right", flexShrink: 0 }}>
+            <div style={{ fontSize: 15, fontWeight: 700, color: "#111118" }}>{invoice.number}</div>
+            <div style={{ fontSize: 12.5, color: "#6b7280", marginTop: 2 }}>
+              {when.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}, {when.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}
+            </div>
+          </div>
+        </div>
+        <div style={dash} />
+        <div style={{ fontSize: 11.5, fontWeight: 700, color: "#6b7280", letterSpacing: "0.06em", textTransform: "uppercase" }}>Billed to</div>
+        <div style={{ fontSize: 16, marginTop: 4 }}>
+          <span style={{ fontWeight: 700, color: "#111118" }}>{invoice.clientName || "Walk-in"}</span>
+          {invoice.clientPhone && <span style={{ color: "#6b7280" }}> · {invoice.clientPhone}</span>}
+        </div>
+        <div style={dash} />
+        <div style={{ display: "grid", gap: 12 }}>
+          {invoice.items.map((it) => (
+            <div key={it.id} style={row}>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontSize: 15.5, fontWeight: 700, color: "#111118" }}>{it.description}{it.qty > 1 ? ` × ${it.qty}` : ""}</div>
+                <div style={{ fontSize: 12.5, color: "#6b7280", marginTop: 1 }}>
+                  {it.type === "product" ? "Product" : (it.staffId && staffName(it.staffId)) || invoice.staffName || ""}
+                </div>
+              </div>
+              <div style={{ fontSize: 15.5, fontWeight: 700, color: "#111118" }}>{Math.round(it.total).toLocaleString()}</div>
+            </div>
+          ))}
+        </div>
+        <div style={dash} />
+        <div style={{ display: "grid", gap: 8, fontSize: 15 }}>
+          <div style={{ ...row, color: "#4b4b5c" }}><span>Subtotal</span><span>{money(invoice.subtotal)}</span></div>
+          {discounts > 0 && <div style={{ ...row, color: "#4b4b5c" }}><span>Discounts &amp; points</span><span style={{ color: "#047857" }}>− {money(discounts)}</span></div>}
+          {invoice.taxAmount > 0 && <div style={{ ...row, color: "#4b4b5c" }}><span>Tax</span><span>+ {money(invoice.taxAmount)}</span></div>}
+          <div style={{ ...row, fontSize: 18, fontWeight: 700, color: "#111118", marginTop: 2 }}><span>{credit ? "Total" : "Total paid"}</span><span>{money(invoice.total)}</span></div>
+        </div>
+        {(payLabel || invoice.cardApprovalCode) && (
+          <div style={{ marginTop: 16, padding: "12px 14px", borderRadius: 14, background: "#f3f0ff", fontSize: 13.5, color: "#4b4b5c" }}>
+            {[payLabel, invoice.cardTerminal, invoice.cardApprovalCode && `Ref ${invoice.cardApprovalCode}`].filter(Boolean).join(" · ")}
+          </div>
+        )}
+      </div>
+      {waNote && <div style={{ textAlign: "center", fontSize: 13, color: "#6b7280", marginTop: 14 }}>{waNote}</div>}
+
+      <div className="m-sticky-bar" style={{ zIndex: 61 }}>
+        <button type="button" onClick={onPrint} style={{ flex: 1, padding: "16px 0", borderRadius: 18, border: "1px solid #e5e5ec", background: "#fff", fontSize: 16, fontWeight: 700, color: "#111118", display: "flex", alignItems: "center", justifyContent: "center", gap: 8, cursor: "pointer" }}>
+          <Printer size={18} /> Print
+        </button>
+        {onWhatsApp ? (
+          <button type="button" onClick={onWhatsApp} style={{ flex: 2, padding: "16px 0", borderRadius: 18, border: 0, background: "#047857", fontSize: 16, fontWeight: 700, color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", gap: 8, cursor: "pointer" }}>
+            <MessageSquare size={18} /> Send on WhatsApp
+          </button>
+        ) : (
+          <button type="button" onClick={onDone} className="m-btn-primary" style={{ flex: 2 }}>New sale</button>
+        )}
+      </div>
     </div>
   );
 }
