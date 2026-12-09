@@ -5,6 +5,23 @@
 
 @media (max-width: 768px) {
   main { background: #f7f7f9 !important; }
+  .dash-page { background: transparent !important; }
+  .cal-legend { display: none !important; }
+  .mobile-only.m-inline { display: inline !important; }
+
+  /* New-booking form (appointments CreateModal) as a full phone screen */
+  .nb-sheet { height: 100dvh !important; max-height: 100dvh !important; border-radius: 0 !important; background: #f7f7f9 !important; box-shadow: none !important; }
+  .nb-body { padding: 12px 18px 0 !important; gap: 20px !important; }
+  .nb-body .form-field-label { font-size: 16px !important; color: #2b2b38 !important; text-transform: none !important; letter-spacing: -0.01em !important; margin-bottom: 4px; }
+  .nb-svc { padding: 14px 16px !important; border-radius: 18px !important; background: #fff !important; }
+  .nb-svc input[type="checkbox"] { width: 22px !important; height: 22px !important; }
+  .nb-svc > div > div > div > div:first-child { font-size: 15.5px !important; font-weight: 700 !important; }
+  .nb-svc > div > div > div > div:last-child { font-size: 13px !important; color: #6b7280 !important; }
+  .nb-actions {
+    position: sticky; bottom: 0; z-index: 2; background: #fff; border-top: 1px solid #ececf2;
+    margin: 4px -18px 0; padding: 14px 18px calc(14px + env(safe-area-inset-bottom, 0px)) !important; align-items: center;
+  }
+  .nb-actions > button:last-child { flex: 0 0 auto !important; padding: 16px 24px !important; border-radius: 18px !important; font-size: 16px !important; font-weight: 700 !important; }
 
   .m-page { padding: 8px 18px 28px; display: flex; flex-direction: column; gap: 18px; }
 

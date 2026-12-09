@@ -12,7 +12,9 @@ import { recordDeletions } from "@/lib/turso-sync";
 import type { Appointment, AppointmentFeedback, AppointmentStatus, Client, Staff, Service } from "@/lib/types";
 import { Search, Filter, X, Clock, User, Users, Scissors, Tag, ChevronDown, Plus, CalendarDays, CheckCircle2, ArrowRight, ShoppingCart, Camera, Trash2, Upload, Download, FileSpreadsheet, Check, Star, AlertTriangle, MessageSquare, ListOrdered } from "lucide-react";
 import { enqueueWhatsAppConfirmation, enqueueWhatsAppFollowup, enqueueWhatsAppCancellation, sendGroupBookingAlert, purgeQueuedAppointmentMessages, normalizePhone, resendConfirmationWithNote } from "@/lib/whatsapp-scheduler";
-import { applyReferral, awardPoints } from "@/lib/loyalty";
+import { applyReferral, awardPoints, getTier, TIER_META, type LoyaltySettings } from "@/lib/loyalty";
+import { busySlots, isSlotFree } from "@/lib/availability";
+import { salonHoursFor, minToTime } from "@/lib/salon-hours";
 import { settingsStore } from "@/lib/settings-store";
 import { getCurrentPlan, isAtLimit, thisMonthCount } from "@/lib/plan-limits";
 import { getSectionOptions, getActiveSection, inSection } from "@/lib/sections";
@@ -39,7 +41,7 @@ import { returnToStock, settleServiceConsumption, settledConsumption } from "@/l
 import { isWeeklyOff } from "@/lib/attendance";
 import { nextToCall, withToken } from "@/lib/clinic-core";
 import { assignResources, resourceClash, resourcesAt, type ClinicResource } from "@/lib/clinic-resources";
-import { getActiveLocationFilter } from "@/lib/locations";
+import { getActiveLocationFilter, locationName } from "@/lib/locations";
 import { WaitlistOffer, waitlistMatches } from "@/components/waitlist-offer";
 import { canAccessHref } from "@/components/sidebar";
 import { getCurrentUser } from "@/lib/auth";
@@ -425,7 +427,7 @@ function InfoRow({ icon, label, children }: { icon: React.ReactNode; label: stri
 function FormField({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-      <label style={{ fontSize: 11, fontWeight: 700, color: "#9898b0", textTransform: "uppercase", letterSpacing: "0.06em" }}>{label}</label>
+      <label className="form-field-label" style={{ fontSize: 11, fontWeight: 700, color: "#9898b0", textTransform: "uppercase", letterSpacing: "0.06em" }}>{label}</label>
       {children}
     </div>
   );
@@ -996,13 +998,14 @@ function personServicePrice(prices: Record<string, string>, svc: Service): numbe
 }
 
 /** Pre-fill for the booking form, read from the URL when POS sends staff here to book the next visit. */
-type CreatePrefill = { clientId: string; date: string; serviceIds: string[]; staffId: string };
+type CreatePrefill = { clientId: string; date: string; serviceIds: string[]; staffId: string; startTime?: string };
 
 function CreateModal({ onClose, onAdd, clients, staffList, allServices, prefill }: { onClose: () => void; onAdd: (appts: Appointment[], newClients: Client[]) => void; clients: Client[]; staffList: Staff[]; allServices: Service[]; prefill?: CreatePrefill | null }) {
   const [form, setForm] = useState({ clientId: prefill?.clientId ?? "", notes: "" });
   const [days, setDays] = useState<DayForm[]>(() => [prefill ? {
     ...emptyDay(),
     date: prefill.date,
+    startTime: prefill.startTime ?? "",
     serviceIds: prefill.serviceIds.filter((id) => allServices.some((s) => s.id === id)),
     staffId: staffList.some((s) => s.id === prefill.staffId) ? prefill.staffId : "",
   } : emptyDay()]);
@@ -1405,12 +1408,45 @@ function CreateModal({ onClose, onAdd, clients, staffList, allServices, prefill 
     );
   }
 
+  // ── Phone layout helpers (design: client card, stylist chips, time-slot grid, sticky total bar) ──
+  const pickedClient = !newClient ? clients.find((c) => c.id === form.clientId) : undefined;
+  const pickedTier = pickedClient ? getTier(pickedClient.loyaltyPointsEarned ?? 0, settingsStore.loyalty as LoyaltySettings) : "none";
+  const activeStaffIds = staffList.filter((s) => s.isActive).map((s) => s.id);
+  const slotTimes = (() => {
+    if (!day.date) return [];
+    const hours = salonHoursFor(day.date);
+    if (!hours.open) return [];
+    const busy = busySlots(getStoredAppointments(), day.date);
+    const len = Math.max(totalDuration, 30);
+    const nowM = new Date().getHours() * 60 + new Date().getMinutes();
+    const isToday = day.date === new Date().toLocaleDateString("en-CA");
+    const out: { time: string; free: boolean }[] = [];
+    for (let m = hours.from; m + len <= hours.to; m += 30) {
+      if (isToday && m < nowM) continue;
+      out.push({ time: minToTime(m), free: isSlotFree(busy, { date: day.date, start: minToTime(m), end: minToTime(m + len) }, day.staffId, eligibleStaffIds, activeStaffIds) });
+    }
+    return out;
+  })();
+  const durationLabel = totalDuration >= 60 ? `${Math.floor(totalDuration / 60)}h${totalDuration % 60 ? ` ${totalDuration % 60}m` : ""}` : `${totalDuration} min`;
+  const initialsOf = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase();
+
   return (
     <div onClick={onClose} className="modal-overlay" style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.4)", zIndex: 100, display: "flex", alignItems: "center", justifyContent: "center" }}>
-      <div onClick={(e) => e.stopPropagation()} className="modal-sheet" style={{ background: "#fff", borderRadius: 20, width: 500, maxHeight: "90vh", overflowY: "auto", boxShadow: "0 20px 60px rgba(0,0,0,0.2)" }}>
+      <div onClick={(e) => e.stopPropagation()} className="modal-sheet nb-sheet" style={{ background: "#fff", borderRadius: 20, width: 500, maxHeight: "90vh", overflowY: "auto", boxShadow: "0 20px 60px rgba(0,0,0,0.2)" }}>
+
+        {/* Phone header: round back button + centred title */}
+        <div className="mobile-only mobile-only-flex" style={{ alignItems: "center", padding: "14px 18px 6px", position: "relative" }}>
+          <button type="button" onClick={onClose} aria-label="Back" className="m-icon-btn" style={{ width: 48, height: 48 }}>
+            <ChevronDown size={22} style={{ transform: "rotate(90deg)" }} />
+          </button>
+          <div style={{ position: "absolute", left: 80, right: 80, textAlign: "center" }}>
+            <div style={{ fontSize: 19, fontWeight: 700, color: "#111118" }}>New booking</div>
+            <div className="m-ellipsis" style={{ fontSize: 13, color: "#6b7280", marginTop: 1 }}>{locationName()}</div>
+          </div>
+        </div>
 
         {/* Header */}
-        <div style={{ padding: "22px 24px 18px", borderBottom: "1px solid #f0f0f8", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+        <div className="desktop-only" style={{ padding: "22px 24px 18px", borderBottom: "1px solid #f0f0f8", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
             <div style={{ width: 36, height: 36, borderRadius: 10, background: "#EDE9FE", display: "flex", alignItems: "center", justifyContent: "center" }}>
               <CalendarDays size={18} color="#7C3AED" />
@@ -1426,8 +1462,30 @@ function CreateModal({ onClose, onAdd, clients, staffList, allServices, prefill 
         </div>
 
         {/* Form */}
-        <div style={{ padding: "22px 24px", display: "flex", flexDirection: "column", gap: 18 }}>
+        <div className="nb-body" style={{ padding: "22px 24px", display: "flex", flexDirection: "column", gap: 18 }}>
 
+          {/* Phone: chosen client as a card with a Change link */}
+          {pickedClient && (
+            <div className="mobile-only mobile-only-flex m-card" style={{ alignItems: "center", gap: 14, padding: 16 }}>
+              <span style={{ position: "relative", flexShrink: 0 }}>
+                <span className="m-avatar" style={{ width: 56, height: 56, fontSize: 17, boxShadow: pickedTier === "gold" ? "0 0 0 3px #fbbf24" : undefined }}>{initialsOf(pickedClient.name)}</span>
+                {pickedTier !== "none" && (
+                  <span style={{ position: "absolute", left: "50%", bottom: -7, transform: "translateX(-50%)", fontSize: 9.5, fontWeight: 700, letterSpacing: "0.05em", textTransform: "uppercase", background: pickedTier === "gold" ? "#fbbf24" : TIER_META[pickedTier].bg, color: TIER_META[pickedTier].color, padding: "1px 6px", borderRadius: 6 }}>
+                    {TIER_META[pickedTier].label}
+                  </span>
+                )}
+              </span>
+              <span style={{ flex: 1, minWidth: 0 }}>
+                <span className="m-ellipsis" style={{ display: "block", fontSize: 18, fontWeight: 700, color: "#111118" }}>{pickedClient.name}</span>
+                <span className="m-ellipsis" style={{ display: "block", fontSize: 13.5, color: "#6b7280", marginTop: 2 }}>
+                  {[pickedClient.phone, `${pickedClient.totalVisits ?? 0} visit${pickedClient.totalVisits === 1 ? "" : "s"}`].filter(Boolean).join(" · ")}
+                </span>
+              </span>
+              <button type="button" className="m-link" onClick={() => { set("clientId", ""); setClientQuery(""); }}>Change</button>
+            </div>
+          )}
+
+          <div className={pickedClient ? "desktop-only" : undefined}>
           <FormField label={term("Client", clinic)}>
             {!newClient ? (
               <div style={{ display: "flex", gap: 8 }}>
@@ -1536,6 +1594,7 @@ function CreateModal({ onClose, onAdd, clients, staffList, allServices, prefill 
               </div>
             )}
           </FormField>
+          </div>
 
           {!clinic && (
           <FormField label="Number of days">
@@ -1589,7 +1648,24 @@ function CreateModal({ onClose, onAdd, clients, staffList, allServices, prefill 
                 <div style={{ fontSize: 11, color: "#9898b0" }}>Auto-assigned — this service is done together by the full {clinic ? "doctor" : "stylist"} team.</div>
               </div>
             ) : (
+              <>
+              <div className="mobile-only mobile-only-flex" style={{ gap: 8, overflowX: "auto", paddingBottom: 2 }}>
+                {staffList.filter((s) => s.isActive).map((s, i) => {
+                  const on = day.staffId === s.id;
+                  return (
+                    <button key={s.id} type="button" className={`m-chip${on ? " is-active" : ""}`} onClick={() => set("staffId", s.id)} style={{ padding: "6px 16px 6px 6px", flexShrink: 0 }}>
+                      {(
+                        <span style={{ width: 34, height: 34, borderRadius: "50%", display: "grid", placeItems: "center", fontSize: 12, fontWeight: 700, background: on ? "#fff" : ["#ede9fe", "#ccfbf1", "#fce7f3", "#fef3c7"][i % 4], color: on ? "#7C3AED" : ["#6d28d9", "#0f766e", "#be185d", "#b45309"][i % 4] }}>
+                          {initialsOf(s.name)}
+                        </span>
+                      )}
+                      {s.name.split(" ")[0]}
+                    </button>
+                  );
+                })}
+              </div>
               <select
+                className="desktop-only"
                 value={day.staffId}
                 onChange={(e) => set("staffId", e.target.value)}
                 style={selectStyle}
@@ -1606,6 +1682,7 @@ function CreateModal({ onClose, onAdd, clients, staffList, allServices, prefill 
                   </option>
                 ))}
               </select>
+              </>
             )}
           </FormField>
 
@@ -1710,6 +1787,7 @@ function CreateModal({ onClose, onAdd, clients, staffList, allServices, prefill 
           </FormField>
           )}
 
+          <div className="nb-services">
           <FormField label={`${term("Services", clinic)}${activeGuest ? ` for ${activeGuest.name.trim() || "this person"}` : ""}${activeServiceIds.length > 0 ? ` (${activeServiceIds.length} selected)` : ""}`}>
             <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
               {availableServices.length > 0 && (
@@ -1734,7 +1812,7 @@ function CreateModal({ onClose, onAdd, clients, staffList, allServices, prefill 
                 const isTeam = sv.multiStylist && sv.assignedStaffIds.length >= 2;
                 const teamNames = isTeam ? sv.assignedStaffIds.map((sid) => staffList.find((s) => s.id === sid)?.name).filter(Boolean) : [];
                 return (
-                  <label key={sv.id} style={{ display: "flex", flexDirection: "column", gap: 6, padding: "9px 12px", borderRadius: 8, border: `1px solid ${checked ? "#7C3AED" : "#e8e8f0"}`, background: checked ? "#F5F3FF" : "#fff", cursor: "pointer" }}>
+                  <label key={sv.id} className="nb-svc" style={{ display: "flex", flexDirection: "column", gap: 6, padding: "9px 12px", borderRadius: 8, border: `1px solid ${checked ? "#7C3AED" : "#e8e8f0"}`, background: checked ? "#F5F3FF" : "#fff", cursor: "pointer" }}>
                     <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
                       <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                         <input type="checkbox" checked={checked} onChange={() => toggleService(sv.id)} style={{ accentColor: "#7C3AED", width: 14, height: 14 }} />
@@ -1745,7 +1823,7 @@ function CreateModal({ onClose, onAdd, clients, staffList, allServices, prefill 
                               <span style={{ fontSize: 9, fontWeight: 800, textTransform: "uppercase", color: "#7C3AED", background: "#F5F3FF", padding: "2px 7px", borderRadius: 20, letterSpacing: "0.04em" }}>Team</span>
                             )}
                           </div>
-                          <div style={{ fontSize: 11, color: "#9898b0" }}>{sv.durationMin} min</div>
+                          <div style={{ fontSize: 11, color: "#9898b0" }}>{sv.durationMin} min<span className="mobile-only m-inline"> · {fmt(sv.price)}</span></div>
                         </div>
                       </div>
                       {checked ? (
@@ -1777,8 +1855,9 @@ function CreateModal({ onClose, onAdd, clients, staffList, allServices, prefill 
               })}
             </div>
           </FormField>
+          </div>
 
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+          <div className="nb-datetime" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
             <FormField label="Date">
               {/* iPhone shows an empty date box with no hint, so overlay one until a date is picked. */}
               <div style={{ position: "relative" }}>
@@ -1792,6 +1871,28 @@ function CreateModal({ onClose, onAdd, clients, staffList, allServices, prefill 
               <TimeSelect value={day.startTime} onChange={(v) => set("startTime", v)} style={selectStyle} />
             </FormField>
           </div>
+
+          {/* Phone: tap a free time; taken ones are struck through */}
+          {slotTimes.length > 0 && (
+            <div className="mobile-only mobile-only-grid" style={{ gridTemplateColumns: "repeat(4, 1fr)", gap: 8 }}>
+              {slotTimes.map(({ time, free }) => {
+                const on = day.startTime === time;
+                const [h, m] = time.split(":").map(Number);
+                return (
+                  <button key={time} type="button" disabled={!free} onClick={() => set("startTime", time)} style={{
+                    padding: "14px 2px", borderRadius: 16, fontSize: 14, fontWeight: 700, cursor: free ? "pointer" : "not-allowed",
+                    border: on ? "1px solid #7C3AED" : free ? "1px solid #e5e5ec" : "1px solid #f1f1f4",
+                    background: on ? "#7C3AED" : free ? "#fff" : "#f1f1f4",
+                    color: on ? "#fff" : free ? "#111118" : "#a1a1aa",
+                    textDecoration: free ? "none" : "line-through",
+                    boxShadow: on ? "0 8px 18px rgba(124,58,237,.3)" : "none",
+                  }}>
+                    {`${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`}
+                  </button>
+                );
+              })}
+            </div>
+          )}
 
           <FormField label="Notes (optional)">
             {days.map((d, i) => {
@@ -1855,8 +1956,14 @@ function CreateModal({ onClose, onAdd, clients, staffList, allServices, prefill 
               {resourceError}
             </div>
           )}
-          <div style={{ display: "flex", gap: 10, paddingTop: 4 }}>
-            <button onClick={onClose} style={{ flex: 1, padding: "11px 0", borderRadius: 10, border: "1px solid #e8e8f0", background: "#fff", fontSize: 13, fontWeight: 600, color: "#6b6b8a", cursor: "pointer" }}>
+          <div className="nb-actions" style={{ display: "flex", gap: 10, paddingTop: 4 }}>
+            <div className="mobile-only" style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ fontSize: 22, fontWeight: 700, color: "#111118", letterSpacing: "-0.02em" }}>{fmt(isMultiDay ? grandTotal : totalPrice)}</div>
+              <div className="m-ellipsis" style={{ fontSize: 13, color: "#6b7280", marginTop: 1 }}>
+                {isMultiDay ? `${days.length} days` : `${dayServiceCount(day)} service${dayServiceCount(day) === 1 ? "" : "s"}${totalDuration > 0 ? ` · ${durationLabel}` : ""}`}
+              </div>
+            </div>
+            <button className="desktop-only" onClick={onClose} style={{ flex: 1, padding: "11px 0", borderRadius: 10, border: "1px solid #e8e8f0", background: "#fff", fontSize: 13, fontWeight: 600, color: "#6b6b8a", cursor: "pointer" }}>
               Cancel
             </button>
             <button
@@ -1864,7 +1971,7 @@ function CreateModal({ onClose, onAdd, clients, staffList, allServices, prefill 
               disabled={!canSubmit || submitting}
               style={{ flex: 2, padding: "11px 0", borderRadius: 10, border: "none", background: canSubmit && !submitting ? "#7C3AED" : "#e8e8f0", fontSize: 13, fontWeight: 600, color: canSubmit && !submitting ? "#fff" : "#b0b0c8", cursor: canSubmit && !submitting ? "pointer" : "not-allowed" }}
             >
-              {submitting ? "Booking…" : isMultiDay ? `Book ${days.length} Days` : "Book Appointment"}
+              {submitting ? "Booking…" : isMultiDay ? `Book ${days.length} Days` : <><span className="desktop-only" style={{ display: "inline" }}>Book Appointment</span><span className="mobile-only m-inline">Confirm booking</span></>}
             </button>
           </div>
         </div>
@@ -2169,6 +2276,7 @@ export default function AppointmentsPage() {
       date: p.get("date") ?? "",
       serviceIds: (p.get("services") ?? "").split(",").filter(Boolean),
       staffId: p.get("staff") ?? "",
+      startTime: p.get("time") ?? "",
     });
     setShowCreate(true);
   }, [services, apptLimited]);

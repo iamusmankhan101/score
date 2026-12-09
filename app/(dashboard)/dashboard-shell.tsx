@@ -1219,11 +1219,12 @@ export default function DashboardShell({ children }: { children: React.ReactNode
   const currentUser = getCurrentUser();
   const bottomTabs = [
     { href: "/dashboard",              icon: Home,         label: "Home"     },
-    { href: "/dashboard/appointments", icon: CalendarDays, label: "Bookings" },
+    // Bookings opens the day grid (Calendar); it stays lit on the Appointments list too.
+    { href: canAccessHref(currentUser, "/dashboard/calendar") ? "/dashboard/calendar" : "/dashboard/appointments", icon: CalendarDays, label: "Bookings", also: "/dashboard/appointments" },
     { href: "/dashboard/clients",      icon: Users,        label: "Clients"  },
     { href: "/dashboard/cash-flow",    icon: Wallet,       label: "Money"    },
     { href: "/dashboard/payouts",      icon: Banknote,     label: "Payroll"  },
-  ].filter((tab) => canAccessHref(currentUser, tab.href));
+  ].filter((tab: { href: string; also?: string }) => canAccessHref(currentUser, tab.href));
   const canSwitchBranch = currentUser?.role === "owner" && getCurrentPlanId() === "premium";
 
   return (
@@ -1307,7 +1308,8 @@ export default function DashboardShell({ children }: { children: React.ReactNode
       {!isPosPage && !isAdmin && !isQueueDisplay && (
       <nav className="bottom-nav">
         {bottomTabs.map((tab) => {
-          const isActive = tab.href === "/dashboard" ? pathname === tab.href : pathname === tab.href || pathname.startsWith(tab.href + "/");
+          const isActive = tab.href === "/dashboard" ? pathname === tab.href
+            : [tab.href, "also" in tab ? tab.also : undefined].some((h) => h && (pathname === h || pathname.startsWith(h + "/")));
           return (
             <Link key={tab.href} href={tab.href} className={`bottom-nav-item ${isActive ? "active" : ""}`} aria-current={isActive ? "page" : undefined}>
               <span className="bottom-nav-icon"><tab.icon size={22} strokeWidth={isActive ? 2.3 : 1.8} /></span>

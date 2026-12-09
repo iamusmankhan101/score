@@ -4,11 +4,12 @@ import { appointmentHasStaff } from "@/lib/appointment-staff";
 import { useState, useEffect, useRef } from "react";
 import { getStoredAppointments, getStoredStaff, getStoredServices } from "@/lib/storage";
 import type { AppointmentStatus, Appointment, Staff, Service } from "@/lib/types";
-import { ChevronLeft, ChevronRight, X, Clock, User, Scissors, Tag, CalendarDays, MessageSquare } from "lucide-react";
+import { ChevronLeft, ChevronRight, ChevronDown, X, Clock, User, Scissors, Tag, CalendarDays, MessageSquare, Plus } from "lucide-react";
+import Link from "next/link";
+import { salonHoursFor, minToTime } from "@/lib/salon-hours";
 import { resendConfirmationWithNote } from "@/lib/whatsapp-scheduler";
 import { fmtCurrency as fmt } from "@/lib/format";
 import PageTitle from "@/components/page-title";
-import MobilePageHeader from "@/components/mobile-page-header";
 import { getActiveSection, inSection } from "@/lib/sections";
 
 const HOURS  = Array.from({ length: 24 }, (_, i) => i);
@@ -261,6 +262,153 @@ function InfoRow({ icon, label, children }: { icon: React.ReactNode; label: stri
   );
 }
 
+/* ── Phone day grid: one column per stylist, status-coloured blocks, free gaps ── */
+const GRID_H = 76; // px per hour
+const BLOCK_TONE: Partial<Record<AppointmentStatus, { bg: string; title: string; dot: string }>> = {
+  completed:     { bg: "#f1f1f4", title: "#2b2b38", dot: "#9ca3af" },
+  "in-progress": { bg: "#e7f8f0", title: "#065f46", dot: "#047857" },
+  arrived:       { bg: "#e7f8f0", title: "#065f46", dot: "#047857" },
+  confirmed:     { bg: "#efeaff", title: "#4c1d95", dot: "#7c3aed" },
+  booked:        { bg: "#fef7e0", title: "#92400e", dot: "#d97706" },
+  "no-show":     { bg: "#fef2f2", title: "#991b1b", dot: "#dc2626" },
+};
+const GRID_TINTS = [["#ede9fe", "#6d28d9"], ["#ccfbf1", "#0f766e"], ["#fce7f3", "#be185d"], ["#fef3c7", "#b45309"], ["#e0e7ff", "#4338ca"]];
+const shortTime = (m: number) => { const h = Math.floor(m / 60); return `${h % 12 || 12}:${String(m % 60).padStart(2, "0")}`; };
+const hourLabel = (h: number) => `${h % 12 || 12} ${h < 12 || h === 24 ? "AM" : "PM"}`;
+
+function MobileDayGrid({ day, today, nowMin, appts, staff, onSelect }: {
+  day: string; today: string; nowMin: number; appts: Appointment[]; staff: Staff[]; onSelect: (a: Appointment) => void;
+}) {
+  if (!day) return null;
+  const live = appts.filter((a) => a.status !== "cancelled" && a.startTime && a.endTime);
+  const hours = salonHoursFor(day);
+  // Opening hours, stretched to fit any booking outside them, whole hours only.
+  const fromMin = Math.floor(Math.min(hours.from, ...live.map((a) => toMin(a.startTime))) / 60) * 60;
+  const toMinute = Math.ceil(Math.max(hours.to, ...live.map((a) => toMin(a.endTime))) / 60) * 60;
+  const openMinutes = hours.open ? hours.to - hours.from : 0;
+  const top = (m: number) => ((m - fromMin) / 60) * GRID_H;
+  const height = ((toMinute - fromMin) / 60) * GRID_H;
+
+  const unassigned = live.filter((a) => !staff.some((s) => appointmentHasStaff(a, s.id)));
+  const columns = [
+    ...staff.map((s) => ({ id: s.id, name: s.name, appts: live.filter((a) => appointmentHasStaff(a, s.id)) })),
+    ...(unassigned.length ? [{ id: "", name: "Unassigned", appts: unassigned }] : []),
+  ];
+  if (columns.length === 0) {
+    return <div className="m-card" style={{ padding: "40px 20px", textAlign: "center", color: "#8b8b99", fontSize: 14 }}>Add team members in Staff to see their columns here.</div>;
+  }
+
+  // Free gaps of 30+ min from now (or opening) to closing, per stylist.
+  const freeFrom = day < today ? Infinity : day === today ? Math.max(hours.from, Math.ceil(nowMin / 15) * 15) : hours.from;
+  const freeGaps = (list: Appointment[]) => {
+    if (!hours.open) return [];
+    const busy = list.filter((a) => a.status !== "no-show").map((a) => [toMin(a.startTime), toMin(a.endTime)]).sort((x, y) => x[0] - y[0]);
+    const gaps: [number, number][] = [];
+    let cursor = freeFrom;
+    for (const [s, e] of [...busy, [hours.to, hours.to]]) {
+      if (s - cursor >= 30) gaps.push([cursor, s]);
+      cursor = Math.max(cursor, e);
+    }
+    return gaps;
+  };
+
+  const colW = columns.length <= 3 ? `minmax(0, 1fr)` : "112px";
+  const cols = `48px repeat(${columns.length}, ${colW})`;
+  const showNow = day === today && nowMin >= fromMin && nowMin <= toMinute;
+
+  return (
+    <>
+      <div style={{ overflowX: "auto", margin: "0 -18px", padding: "0 18px" }}>
+        <div style={{ minWidth: columns.length <= 3 ? undefined : 48 + columns.length * 112 }}>
+          {/* Stylist header */}
+          <div style={{ display: "grid", gridTemplateColumns: cols, alignItems: "center", marginBottom: 12 }}>
+            <div />
+            {columns.map((c, i) => {
+              const [bg, fg] = c.id ? GRID_TINTS[i % GRID_TINTS.length] : ["#f1f1f4", "#6b7280"];
+              const booked = c.appts.filter((a) => a.status !== "no-show").reduce((sum, a) => sum + toMin(a.endTime) - toMin(a.startTime), 0);
+              return (
+                <div key={c.id || "unassigned"} style={{ display: "flex", alignItems: "center", gap: 7, minWidth: 0, padding: "0 4px" }}>
+                  <span style={{ width: 34, height: 34, borderRadius: "50%", background: bg, color: fg, display: "grid", placeItems: "center", fontSize: 11.5, fontWeight: 700, flexShrink: 0 }}>
+                    {c.name.split(" ").map((w) => w[0]).slice(0, 2).join("").toUpperCase()}
+                  </span>
+                  <span style={{ minWidth: 0 }}>
+                    <span className="m-ellipsis" style={{ display: "block", fontSize: 14, fontWeight: 700, color: "#111118" }}>{c.name.split(" ")[0]}</span>
+                    <span className="m-ellipsis" style={{ display: "block", fontSize: 11.5, color: "#6b7280" }}>
+                      {openMinutes > 0 && c.id ? `${Math.min(100, Math.round((booked / openMinutes) * 100))}% booked` : `${c.appts.length} booked`}
+                    </span>
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Time grid */}
+          <div className="m-card" style={{ position: "relative", padding: "10px 0", overflow: "hidden" }}>
+            <div style={{ display: "grid", gridTemplateColumns: cols, position: "relative", height }}>
+              <div style={{ position: "relative" }}>
+                {Array.from({ length: (toMinute - fromMin) / 60 }, (_, i) => (
+                  <span key={i} style={{ position: "absolute", top: i * GRID_H - 2, right: 6, fontSize: 12, fontWeight: 600, color: "#6b7280", whiteSpace: "nowrap" }}>
+                    {hourLabel(fromMin / 60 + i)}
+                  </span>
+                ))}
+              </div>
+              {columns.map((c, ci) => (
+                <div key={c.id || "unassigned"} style={{
+                  position: "relative", borderLeft: "1px solid #f0f0f4",
+                  backgroundImage: `repeating-linear-gradient(to bottom, #f0f0f4 0 1px, transparent 1px ${GRID_H}px)`,
+                }}>
+                  {layoutLanes(c.appts).map(({ appt, lane, lanes }) => {
+                    const tone = BLOCK_TONE[appt.status] ?? BLOCK_TONE.completed!;
+                    const s = toMin(appt.startTime), e = toMin(appt.endTime);
+                    return (
+                      <button key={appt.id} type="button" onClick={() => onSelect(appt)} style={{
+                        position: "absolute", top: top(s) + 2, height: Math.max(top(e) - top(s) - 4, 30),
+                        left: `calc(${(lane * 100) / lanes}% + 4px)`, width: `calc(${100 / lanes}% - 8px)`,
+                        background: tone.bg, borderRadius: 14, border: 0, padding: "7px 8px", textAlign: "left",
+                        overflow: "hidden", cursor: "pointer", zIndex: 1,
+                      }}>
+                        <span className="m-ellipsis" style={{ display: "flex", alignItems: "center", gap: 5, fontSize: 11.5, fontWeight: 700, color: "#4b4b5c" }}>
+                          <span style={{ width: 7, height: 7, borderRadius: "50%", background: tone.dot, flexShrink: 0 }} />
+                          {shortTime(s)}–{shortTime(e)}
+                        </span>
+                        <span className="m-ellipsis" style={{ display: "block", fontSize: 14, fontWeight: 700, color: tone.title, marginTop: 2 }}>{appt.clientName}</span>
+                        <span className="m-ellipsis" style={{ display: "block", fontSize: 12.5, color: "#4b4b5c", marginTop: 1 }}>{appt.serviceNames.join(", ")}</span>
+                      </button>
+                    );
+                  })}
+                  {c.id && freeGaps(c.appts).map(([start, end]) => (
+                    <Link key={start} href={`/dashboard/appointments?book=1&date=${day}&staff=${c.id}&time=${minToTime(start)}`} style={{
+                      position: "absolute", top: top(start) + 3, height: top(Math.min(end, start + 60)) - top(start) - 6, left: 5, right: 5,
+                      border: "1.5px dashed #c4b5fd", borderRadius: 14, display: "flex", alignItems: "center", justifyContent: "center", gap: 4,
+                      color: "#7C3AED", fontSize: 14, fontWeight: 700, textDecoration: "none", background: "#fff",
+                    }}>
+                      <Plus size={15} /> Free
+                    </Link>
+                  ))}
+                  {showNow && ci === 0 && (
+                    <span style={{ position: "absolute", top: top(nowMin) - 11, left: -46, zIndex: 3, background: "#dc2626", color: "#fff", fontSize: 11.5, fontWeight: 700, borderRadius: 8, padding: "3px 6px" }}>
+                      {shortTime(nowMin)}
+                    </span>
+                  )}
+                </div>
+              ))}
+              {showNow && <div style={{ position: "absolute", left: 48, right: 0, top: top(nowMin), height: 2, background: "#dc2626", zIndex: 2, pointerEvents: "none" }} />}
+            </div>
+          </div>
+        </div>
+      </div>
+      {!hours.open && <div style={{ fontSize: 13, color: "#8b8b99", textAlign: "center" }}>The salon is closed on this day.</div>}
+      <div style={{ display: "flex", flexWrap: "wrap", gap: "8px 18px" }}>
+        {([["Done", "#9ca3af"], ["In chair", "#047857"], ["Confirmed", "#7c3aed"], ["Booked", "#d97706"]] as const).map(([label, dot]) => (
+          <span key={label} style={{ display: "inline-flex", alignItems: "center", gap: 7, fontSize: 14, color: "#4b4b5c" }}>
+            <span style={{ width: 10, height: 10, borderRadius: "50%", background: dot }} /> {label}
+          </span>
+        ))}
+      </div>
+    </>
+  );
+}
+
 /* ── Main page ──────────────────────────────────────────────────────────────── */
 export default function CalendarPage() {
   const [anchor, setAnchor]           = useState<Date>(() => new Date());
@@ -274,6 +422,7 @@ export default function CalendarPage() {
   const [view, setView]               = useState<"week" | "day">("day"); // "day" = one column per staff member
   const [dayDate, setDayDate]         = useState(""); // YYYY-MM-DD — the day shown in the staff-column view
   const [staffFilter, setStaffFilter] = useState("all"); // staff id, or "all"
+  const [mobileMode, setMobileMode]   = useState<"day" | "list">("day"); // phones: staff-column grid, or the agenda list
   const scrollRef                     = useRef<HTMLDivElement>(null);
   const activeSection = getActiveSection();
 
@@ -348,23 +497,12 @@ export default function CalendarPage() {
   const mobileDayAppts = appointments
     .filter((a) => a.date === mobileDay && (staffFilter === "all" || appointmentHasStaff(a, staffFilter)))
     .sort((a, b) => toMin(a.startTime) - toMin(b.startTime));
-  function shiftMobileDay(deltaDays: number) {
-    const d = parseDate(mobileDay);
-    d.setDate(d.getDate() + deltaDays);
-    setMobileDay(toStr(d));
-  }
 
   return (
     <div className="dash-page dashboard-polish" style={{ background: "#ffffff", minHeight: "100vh", display: "flex", flexDirection: "column", gap: 20 }}>
 
       {selected && <DetailModal appt={selected} onClose={() => setSelected(null)} staffList={staffList} allServices={services} />}
 
-      {/* Native mobile app bar */}
-      <MobilePageHeader
-        title="Calendar"
-        subtitle={mobileDayLabel}
-        action={{ label: "Today", onClick: () => setMobileDay(today) }}
-      />
 
       {/* ── Header ── */}
       <div className="dashboard-topbar page-header" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 12 }}>
@@ -620,53 +758,70 @@ export default function CalendarPage() {
       </div>
       )}
 
-      {/* ── Mobile: single-day agenda view ── */}
-      <div className="mobile-only mobile-only-flex" style={{ flexDirection: "column", gap: 14 }}>
+      {/* ── Phones: day chips, then the staff-column grid or the agenda list ── */}
+      <div className="mobile-only mobile-only-flex" style={{ flexDirection: "column", gap: 16 }}>
+        <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12 }}>
+          <div style={{ minWidth: 0 }}>
+            <h1 className="m-h1">Bookings</h1>
+            <label className="m-link" style={{ position: "relative", display: "inline-flex", alignItems: "center", gap: 4, marginTop: 6 }}>
+              {mobileDayLabel} <ChevronDown size={15} />
+              <input type="date" value={mobileDay} onChange={(e) => e.target.value && setMobileDay(e.target.value)} aria-label="Pick a day"
+                style={{ position: "absolute", inset: 0, opacity: 0, width: "100%" }} />
+            </label>
+            {mobileDay !== today && (
+              <button type="button" className="m-link" onClick={() => setMobileDay(today)} style={{ marginLeft: 12, color: "#6b7280" }}>Today</button>
+            )}
+          </div>
+          <div className="m-seg" style={{ width: 150, flexShrink: 0 }}>
+            {(["day", "list"] as const).map((m) => (
+              <button key={m} type="button" className={mobileMode === m ? "is-active" : ""} onClick={() => setMobileMode(m)} style={{ textTransform: "capitalize" }}>{m}</button>
+            ))}
+          </div>
+        </div>
 
-        {/* Day picker strip — the 7 days share the width so none is cut off */}
         <div style={{ display: "flex", gap: 6 }}>
           {mobileWeek.map((d, i) => {
-            const ds      = toStr(d);
-            const isSel   = ds === mobileDay;
-            const isToday = ds === today;
+            const ds = toStr(d);
+            const isSel = ds === mobileDay;
+            const count = appointments.filter((a) => a.date === ds && a.status !== "cancelled").length;
             return (
-              <button
-                key={ds}
-                onClick={() => setMobileDay(ds)}
-                style={{
-                  flex: "1 1 0", minWidth: 0, display: "flex", flexDirection: "column", alignItems: "center", gap: 3,
-                  padding: "8px 0", borderRadius: 12,
-                  border: isSel ? "none" : "1px solid #e3e0eb",
-                  background: isSel ? "var(--accent-gradient)" : "#fff",
-                  cursor: "pointer",
-                }}
-              >
-                <span style={{ fontSize: 9, fontWeight: 800, textTransform: "uppercase", letterSpacing: "0.04em", color: isSel ? "rgba(255,255,255,0.8)" : "#9898b0" }}>{DAYS[i]}</span>
-                <span style={{ fontSize: 15, fontWeight: 850, color: isSel ? "#fff" : isToday ? "var(--accent)" : "#1a1a2e" }}>{d.getDate()}</span>
+              <button key={ds} type="button" onClick={() => setMobileDay(ds)} style={{
+                flex: "1 1 0", minWidth: 0, display: "flex", flexDirection: "column", alignItems: "center", gap: 2,
+                padding: "10px 0 8px", borderRadius: 18, cursor: "pointer",
+                border: isSel ? "1px solid #7C3AED" : "1px solid #e5e5ec",
+                background: isSel ? "#7C3AED" : "#fff",
+                boxShadow: isSel ? "0 8px 18px rgba(124,58,237,.3)" : "none",
+              }}>
+                <span style={{ fontSize: 12.5, fontWeight: 600, color: isSel ? "rgba(255,255,255,.85)" : "#4b4b5c" }}>{DAYS[i]}</span>
+                <span style={{ fontSize: 20, fontWeight: 700, color: isSel ? "#fff" : ds === today ? "#7C3AED" : "#111118" }}>{d.getDate()}</span>
+                <span style={{ display: "flex", gap: 3, height: 5 }}>
+                  {Array.from({ length: Math.min(count, 3) }, (_, k) => (
+                    <span key={k} style={{ width: 5, height: 5, borderRadius: "50%", background: isSel ? "#fff" : "#7C3AED" }} />
+                  ))}
+                </span>
               </button>
             );
           })}
         </div>
 
-        {/* Prev / label / next day nav */}
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-          <button onClick={() => shiftMobileDay(-1)} style={{ width: 34, height: 34, borderRadius: 10, border: "1.5px solid #e3e0eb", background: "#fff", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", color: "#6b6b8a" }}>
-            <ChevronLeft size={16} />
-          </button>
-          <span style={{ fontSize: 13, fontWeight: 750, color: "#1a1a2e" }}>{mobileDayLabel}</span>
-          <button onClick={() => shiftMobileDay(1)} style={{ width: 34, height: 34, borderRadius: 10, border: "1.5px solid #e3e0eb", background: "#fff", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", color: "#6b6b8a" }}>
-            <ChevronRight size={16} />
-          </button>
-        </div>
-
-        <select value={staffFilter} onChange={(e) => setStaffFilter(e.target.value)} aria-label="Filter by staff"
-          style={{ padding: "9px 12px", borderRadius: 10, border: "1.5px solid #e3e0eb", background: "#fff", fontSize: 13, fontWeight: 700, color: "#6b6b8a" }}>
-          <option value="all">All Staff</option>
-          {staffList.filter((s) => s.isActive !== false).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-        </select>
-
+        {mobileMode === "day" ? (
+          <MobileDayGrid
+            day={mobileDay}
+            today={today}
+            nowMin={nowMin}
+            appts={appointments.filter((a) => a.date === mobileDay)}
+            staff={staffList.filter((s) => s.isActive !== false)}
+            onSelect={setSelected}
+          />
+        ) : (
+          <>
+            <select value={staffFilter} onChange={(e) => setStaffFilter(e.target.value)} aria-label="Filter by staff"
+              style={{ padding: "12px 14px", borderRadius: 16, border: "1px solid #e5e5ec", background: "#fff", fontSize: 14, fontWeight: 700, color: "#4b4b5c" }}>
+              <option value="all">All Staff</option>
+              {staffList.filter((s) => s.isActive !== false).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+            </select>
         {/* Agenda list */}
-        <div style={{ background: "#fff", borderRadius: 18, border: "1px solid rgba(226,223,235,.95)", boxShadow: "0 8px 28px rgba(38,25,75,.04)", overflow: "hidden" }}>
+        <div className="m-list">
           {mobileDayAppts.length === 0 ? (
             <div style={{ padding: "48px 20px", textAlign: "center", color: "#b0b0c8", fontSize: 14 }}>No appointments on this day.</div>
           ) : (
@@ -705,6 +860,16 @@ export default function CalendarPage() {
             })
           )}
         </div>
+          </>
+        )}
+
+        <Link href={`/dashboard/appointments?book=1&date=${mobileDay}`} aria-label="New booking" style={{
+          position: "fixed", right: 18, bottom: "calc(90px + env(safe-area-inset-bottom, 0px))", zIndex: 44,
+          width: 62, height: 62, borderRadius: 22, background: "#7C3AED", color: "#fff", display: "grid", placeItems: "center",
+          boxShadow: "0 12px 28px rgba(124,58,237,.4)",
+        }}>
+          <Plus size={30} />
+        </Link>
       </div>
 
       {/* ── Legend ── */}
