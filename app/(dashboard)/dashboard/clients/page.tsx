@@ -1546,34 +1546,34 @@ export default function ClientsPage() {
               <div
                 key={client.id}
                 onClick={() => openClient(client)}
-                style={{ padding: "14px 16px", borderBottom: isLast ? "none" : "1px solid #f8f8fc", display: "flex", flexDirection: "column", gap: 8, cursor: "pointer" }}
+                style={{ padding: "16px", borderBottom: isLast ? "none" : "1px solid #f0f0f4", display: "flex", flexDirection: "column", gap: 8, cursor: "pointer" }}
               >
                 <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                   <input type="checkbox" aria-label={`Select ${client.name}`} checked={selectedIds.has(client.id)}
                     onClick={(e) => e.stopPropagation()} onChange={(e) => setOneSelected(client.id, e.currentTarget.checked)}
                     style={{ width: 18, height: 18, flexShrink: 0, accentColor: "#7C3AED" }} />
-                  <ClientAvatar name={client.name} photo={client.photo} size={34} style={{
-                    background: "linear-gradient(135deg, #9333EA15, #ec489915)", fontSize: 13, fontWeight: 700, color: "#9333EA",
+                  <ClientAvatar name={client.name} photo={client.photo} size={46} style={{
+                    background: "#ede9fe", fontSize: 15, fontWeight: 700, color: "#6d28d9",
                   }} />
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontSize: 13, fontWeight: 750, color: "#1a1a2e" }}>{client.name}</div>
-                    <div style={{ fontSize: 11, color: "#9898b0", marginTop: 1 }}>{client.phone}</div>
+                    <div className="m-ellipsis" style={{ fontSize: 16, fontWeight: 700, color: "#111118" }}>{client.name}</div>
+                    <div style={{ fontSize: 13, color: "#6b7280", marginTop: 2 }}>{client.phone}</div>
                   </div>
                   <div style={{ textAlign: "right", flexShrink: 0 }}>
-                    <div style={{ fontSize: 13, fontWeight: 800, color: "var(--accent)" }}>{fmt(client.totalSpend)}</div>
-                    <div style={{ fontSize: 10, color: "#9898b0", marginTop: 1 }}>{client.totalVisits} visit{client.totalVisits !== 1 ? "s" : ""}</div>
+                    <div style={{ fontSize: 14.5, fontWeight: 700, color: "#111118" }}>{fmt(client.totalSpend)}</div>
+                    <div style={{ fontSize: 12, color: "#6b7280", marginTop: 2 }}>{client.totalVisits} visit{client.totalVisits !== 1 ? "s" : ""}</div>
                   </div>
                 </div>
                 {client.tags.length > 0 && (
-                  <div style={{ display: "flex", gap: 4, flexWrap: "wrap", paddingLeft: 44 }}>
+                  <div style={{ display: "flex", gap: 4, flexWrap: "wrap", paddingLeft: 84 }}>
                     {client.tags.map((tag) => {
                       const tc = TAG_COLORS[tag] ?? { color: "#6b6b8a", bg: "#F5F3FF" };
                       return <span key={tag} style={{ fontSize: 9, fontWeight: 800, color: tc.color, background: tc.bg, padding: "1px 6px", borderRadius: 10, textTransform: "uppercase", letterSpacing: "0.02em" }}>{tag}</span>;
                     })}
                   </div>
                 )}
-                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", paddingLeft: 44, gap: 8 }}>
-                  <div style={{ fontSize: 11, color: "#9898b0" }}>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", paddingLeft: 84, gap: 8 }}>
+                  <div style={{ fontSize: 12, color: "#6b7280" }}>
                     {locationName(clientLocationId(client))} · <span style={{ textTransform: "capitalize" }}>{client.source}</span> · {fmtDate(client.lastVisitDate)}
                   </div>
                   <div onClick={(e) => e.stopPropagation()} style={{ display: "flex", gap: 6, flexShrink: 0 }}>
