@@ -3,13 +3,13 @@
 import { appointmentHasStaff } from "@/lib/appointment-staff";
 import { useState, useEffect, useMemo } from "react";
 import { useRouter } from "next/navigation";
-import { getStoredAppointments, getStoredClients, getStoredStaff } from "@/lib/storage";
+import { getStoredAppointments, getStoredClients, getStoredStaff, getStoredInventory } from "@/lib/storage";
 import { getSalonInvoices, revenueAmount, revenueDate } from "@/lib/salon-invoices";
-import type { AppointmentStatus, Appointment, Client, Staff } from "@/lib/types";
+import type { AppointmentStatus, Appointment, Client, Staff, InventoryItem } from "@/lib/types";
 import type { SalonInvoice } from "@/lib/salon-invoices";
 import DashboardHeader from "@/components/dashboard-header";
-import MobilePageHeader from "@/components/mobile-page-header";
-import { MoreHorizontal, TrendingUp, Calendar, Users, Award, Clock, ArrowUpRight, Star, Wallet } from "lucide-react";
+import Link from "next/link";
+import { MoreHorizontal, TrendingUp, Calendar, Users, Award, Clock, ArrowUpRight, Star, Wallet, CalendarDays, ReceiptText, UserPlus, CircleArrowDown, AlertTriangle, ChevronRight } from "lucide-react";
 import { fmtCurrency as fmt } from "@/lib/format";
 import { useIsClinic } from "@/lib/clinic";
 import { syncFromDB } from "@/lib/turso-sync";
@@ -108,6 +108,7 @@ export default function DashboardPage() {
   const [clients, setClients] = useState<Client[]>([]);
   const [staffList, setStaffList] = useState<Staff[]>([]);
   const [posInvoices, setPosInvoices] = useState<SalonInvoice[]>([]);
+  const [inventory, setInventory] = useState<InventoryItem[]>([]);
   const [today] = useState(() => new Date().toLocaleDateString("en-CA"));
   const [month, setMonth] = useState(() => new Date().toLocaleDateString("en-CA").slice(0, 7));
 
@@ -118,6 +119,7 @@ export default function DashboardPage() {
       setAppointments(getStoredAppointments());
       setClients(getStoredClients());
       setStaffList(getStoredStaff());
+      setInventory(getStoredInventory());
       // Revenue is only recognized once an invoice is actually paid (or an advance taken).
       const allPosInvoices = getSalonInvoices().filter(inv => !inv.source || inv.source === "pos");
       // "partial" joins "paid" here: an advance is money actually collected, so
@@ -185,11 +187,22 @@ export default function DashboardPage() {
   const scopedTodayTotal = todayApptsScoped.reduce((s, a) => s + a.totalAmount, 0);
 
   return (
+    <>
+    <div className="mobile-only">
+      <MobileHome
+        today={today}
+        todayTotal={todayTotal}
+        yesterdayTotal={revenueLast7Days[5]?.total ?? 0}
+        billCount={todayTransactionCount}
+        appts={todayApptsScoped}
+        lowStock={inventory.filter((i) => i.currentStock <= 0 || i.currentStock <= i.minStock)}
+      />
+    </div>
+    <div className="desktop-only">
     <div className="dash-page dashboard-polish" style={{ background: "#ffffff", minHeight: "100vh", display: "flex", flexDirection: "column", gap: 20 }}>
 
       {/* Header */}
       <DashboardHeader />
-      <MobilePageHeader title="Dashboard" subtitle="Salon Overview" />
 
       {/* Stats Row */}
       <div className="stats-grid-4 dash-stats" style={{ marginBottom: 4, gridTemplateColumns: "repeat(4, 1fr)" }}>
@@ -804,6 +817,145 @@ export default function DashboardPage() {
           )}
         </div>
       </div>
+    </div>
+    </div>
+    </>
+  );
+}
+
+// ─── Phone Home (≤ 768px) ─────────────────────────────────────────────────────
+
+const PILL: Partial<Record<AppointmentStatus, { label: string; cls: string }>> = {
+  "in-progress": { label: "In chair",  cls: "m-pill--green" },
+  arrived:       { label: "Arrived",   cls: "m-pill--green" },
+  confirmed:     { label: "Confirmed", cls: "m-pill--purple" },
+  booked:        { label: "Booked",    cls: "m-pill--amber" },
+};
+const AVATAR_TINTS = [["#ede9fe", "#6d28d9"], ["#fce7f3", "#be185d"], ["#ccfbf1", "#0f766e"], ["#fef3c7", "#b45309"], ["#e0e7ff", "#4338ca"]];
+
+function initials(name: string) {
+  return name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase() || "?";
+}
+function tintFor(name: string) {
+  let h = 0;
+  for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return AVATAR_TINTS[h % AVATAR_TINTS.length];
+}
+function minutesOf(t: string) {
+  const [h, m] = t.split(":").map(Number);
+  return h * 60 + (m || 0);
+}
+
+function MobileHome({ today, todayTotal, yesterdayTotal, billCount, appts, lowStock }: {
+  today: string; todayTotal: number; yesterdayTotal: number; billCount: number; appts: Appointment[]; lowStock: InventoryItem[];
+}) {
+  const now = new Date();
+  const nowMin = now.getHours() * 60 + now.getMinutes();
+  const heading = new Date(`${today}T12:00:00`).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "short" }).replace(/^(\w+) /, "$1, ");
+  const change = yesterdayTotal > 0 ? Math.round(((todayTotal - yesterdayTotal) / yesterdayTotal) * 100) : null;
+
+  // Still to come today: not finished, cancelled or a no-show, and not already over.
+  const upcoming = appts
+    .filter((a) => PILL[a.status] && (a.status === "in-progress" || a.status === "arrived" || minutesOf(a.endTime || a.startTime) >= nowMin))
+    .sort((a, b) => a.startTime.localeCompare(b.startTime));
+
+  const actions = [
+    { href: "/dashboard/appointments?book=1", label: "Book", icon: CalendarDays, bg: "#ede9fe", fg: "#7C3AED" },
+    { href: "/dashboard/pos", label: "Checkout", icon: ReceiptText, bg: "#d1fae5", fg: "#047857" },
+    { href: `/dashboard/appointments?book=1&date=${today}`, label: "Walk-in", icon: UserPlus, bg: "#e0f2fe", fg: "#0369a1" },
+    { href: "/dashboard/cash-flow?add=1", label: "Expense", icon: CircleArrowDown, bg: "#fef3c7", fg: "#b45309" },
+  ];
+
+  return (
+    <div className="m-page">
+      <h1 className="m-h1" style={{ fontSize: 32 }}>{heading}</h1>
+
+      <div className="m-hero">
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10 }}>
+          <div style={{ fontSize: 15, fontWeight: 600, opacity: 0.85 }}>Revenue today</div>
+          {change !== null && (
+            <span className="m-pill m-pill--yellow" style={{ padding: "5px 11px" }}>
+              <TrendingUp size={14} /> {change > 0 ? "+" : ""}{change}%
+            </span>
+          )}
+        </div>
+        <div style={{ fontSize: 38, fontWeight: 700, letterSpacing: "-0.03em", marginTop: 4 }}>{fmt(todayTotal)}</div>
+        <div style={{ fontSize: 13, opacity: 0.75, marginTop: 2 }}>
+          {billCount === 0 ? "Nothing billed yet" : `${billCount} bill${billCount === 1 ? "" : "s"} today`}
+          {change !== null && " · vs yesterday"}
+        </div>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 10, marginTop: 18 }}>
+          {[
+            ["Bookings", appts.filter((a) => a.status !== "cancelled").length],
+            ["Walk-ins", appts.filter((a) => a.source === "walk-in").length],
+            ["No-shows", appts.filter((a) => a.status === "no-show").length],
+          ].map(([label, value]) => (
+            <div key={label} className="m-glass">
+              <div style={{ fontSize: 13, opacity: 0.8 }}>{label}</div>
+              <div style={{ fontSize: 24, fontWeight: 700, marginTop: 2 }}>{value}</div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 10 }}>
+        {actions.map((a) => (
+          <Link key={a.label} href={a.href} className="m-card" style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 10, padding: "16px 4px 14px", textDecoration: "none", color: "#111118" }}>
+            <span style={{ width: 50, height: 50, borderRadius: 16, background: a.bg, color: a.fg, display: "grid", placeItems: "center" }}>
+              <a.icon size={24} />
+            </span>
+            <span style={{ fontSize: 14, fontWeight: 700 }}>{a.label}</span>
+          </Link>
+        ))}
+      </div>
+
+      <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 4 }}>
+        <span className="m-section-title">Up next</span>
+        {upcoming.length > 0 && <span className="m-pill m-pill--purple">{upcoming.length} left</span>}
+        <Link href="/dashboard/calendar" className="m-link" style={{ marginLeft: "auto" }}>Calendar</Link>
+      </div>
+      <div className="m-list">
+        {upcoming.length === 0 ? (
+          <div style={{ padding: "28px 18px", textAlign: "center", color: "#8b8b99", fontSize: 14 }}>Nothing else booked for today.</div>
+        ) : upcoming.slice(0, 3).map((a) => {
+          const pill = PILL[a.status]!;
+          const [bg, fg] = tintFor(a.clientName);
+          const mins = a.endTime ? minutesOf(a.endTime) - minutesOf(a.startTime) : 0;
+          return (
+            <Link key={a.id} href={`/dashboard/appointments?id=${a.id}`} className="m-row">
+              <div style={{ width: 62, flexShrink: 0 }}>
+                <div style={{ fontSize: 17, fontWeight: 700, color: "#111118" }}>{fmtTime(a.startTime).replace(/ (AM|PM)$/, "")}</div>
+                {mins > 0 && <div style={{ fontSize: 12.5, color: "#6b7280", marginTop: 2 }}>{mins} min</div>}
+              </div>
+              <span className="m-avatar" style={{ background: bg, color: fg }}>{initials(a.clientName)}</span>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div className="m-ellipsis" style={{ fontSize: 16, fontWeight: 700, color: "#111118" }}>{a.clientName}</div>
+                <div className="m-ellipsis" style={{ fontSize: 13.5, color: "#6b7280", marginTop: 2 }}>
+                  {a.serviceNames.join(", ")}{a.staffName ? ` · ${a.staffName.split(" ")[0]}` : ""}
+                </div>
+              </div>
+              <span className={`m-pill ${pill.cls}`}>{pill.label}</span>
+            </Link>
+          );
+        })}
+      </div>
+
+      {lowStock.length > 0 && (
+        <Link href="/dashboard/inventory" style={{ display: "flex", alignItems: "center", gap: 14, padding: 16, borderRadius: 22, background: "#fefce8", border: "1px solid #fde68a", textDecoration: "none", color: "#111118" }}>
+          <span style={{ width: 48, height: 48, borderRadius: 14, background: "#fef3c7", color: "#b45309", display: "grid", placeItems: "center", flexShrink: 0 }}>
+            <AlertTriangle size={22} />
+          </span>
+          <span style={{ flex: 1, minWidth: 0 }}>
+            <span style={{ display: "block", fontSize: 16, fontWeight: 700 }}>
+              {lowStock.length} product{lowStock.length === 1 ? "" : "s"} low on stock
+            </span>
+            <span className="m-ellipsis" style={{ display: "block", fontSize: 13.5, color: "#4b4b5c", marginTop: 2 }}>
+              {lowStock.map((i) => i.name).join(", ")}
+            </span>
+          </span>
+          <ChevronRight size={20} color="#6b7280" />
+        </Link>
+      )}
     </div>
   );
 }

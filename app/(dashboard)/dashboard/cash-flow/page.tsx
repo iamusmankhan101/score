@@ -181,6 +181,12 @@ export default function CashFlowPage() {
       const storedIncome = cashFlowScoped ? [] : getManualCashIncome();
       setManualIncome(storedIncome.filter(entry => entry.category !== PETTY_CASH_CATEGORY));
       setPettyCash(storedIncome.filter(entry => entry.category === PETTY_CASH_CATEGORY));
+      // Home's "Expense" quick action: /dashboard/cash-flow?add=1 opens the add-expense form.
+      if (new URLSearchParams(window.location.search).get("add") === "1") {
+        window.history.replaceState(null, "", window.location.pathname);
+        setInventory(getStoredInventory());
+        setShowForm(true);
+      }
     });
     return () => { cancelled = true; };
   }, [cashFlowScoped, activeSection]);

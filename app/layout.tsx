@@ -3,6 +3,7 @@ import localFont from "next/font/local";
 import { headers } from "next/headers";
 import PWARegister from "@/components/pwa-register";
 import "./globals.css";
+import "./mobile-ui.css";
 
 // Self-hosted (variable font, latin subset) so a build never depends on reaching Google Fonts.
 const montserrat = localFont({
