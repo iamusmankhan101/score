@@ -13,6 +13,20 @@ import { db } from "@/lib/db";
 import { resolveActor, wrongAccount } from "@/lib/api-auth";
 import { backupExistingSalonData } from "@/lib/data-backup";
 
+// Same tombstones /api/db enforces. This route overwrites the whole list, so without
+// them any device still holding a deleted entry puts it straight back.
+async function deletedIds(userId: string, locationId: string): Promise<Set<string>> {
+  const key = locationId === "main" ? `${userId}_deleted_records` : `${userId}_${locationId}_deleted_records`;
+  try {
+    const row = (await db.execute({ sql: "SELECT data FROM salon_data WHERE entity = ?", args: [key] })).rows[0];
+    const list = row ? JSON.parse(row.data as string) as { id?: unknown; entity?: unknown; restoredAt?: unknown }[] : [];
+    return new Set(list.filter((t) => t?.entity === "loyalty_history" && t.id && !t.restoredAt).map((t) => String(t.id)));
+  } catch {
+    return new Set();
+  }
+}
+const live = (deleted: Set<string>) => (r: unknown) => !deleted.has(String((r as { id?: unknown })?.id));
+
 async function ensureTable() {
   await db.execute(`
     CREATE TABLE IF NOT EXISTS salon_data (
@@ -38,7 +52,9 @@ export async function GET(req: NextRequest) {
       args: [locationId === "main" ? `${userId}_loyalty_history` : `${userId}_${locationId}_loyalty_history`],
     });
     if (result.rows.length === 0) return Response.json({ ok: true, data: [] });
-    return Response.json({ ok: true, data: JSON.parse(result.rows[0].data as string) });
+    const list = JSON.parse(result.rows[0].data as string) as unknown;
+    const deleted = await deletedIds(userId, locationId);
+    return Response.json({ ok: true, data: Array.isArray(list) ? list.filter(live(deleted)) : list });
   } catch (err) {
     console.error("[loyalty] GET error:", err);
     return Response.json({ ok: true, data: [] });
@@ -70,7 +86,7 @@ export async function POST(req: NextRequest) {
       sql: "INSERT OR REPLACE INTO salon_data (entity, data, updated_at) VALUES (?, ?, ?)",
       args: [
         key,
-        JSON.stringify(data),
+        JSON.stringify(data.filter(live(await deletedIds(userId, locationId)))),
         new Date().toISOString(),
       ],
     });
