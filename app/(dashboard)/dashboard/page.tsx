@@ -13,7 +13,6 @@ import { MoreHorizontal, TrendingUp, Calendar, Users, Award, Clock, ArrowUpRight
 import { fmtCurrency as fmt } from "@/lib/format";
 import { useIsClinic } from "@/lib/clinic";
 import { syncFromDB } from "@/lib/turso-sync";
-import PageSkeleton from "@/components/page-skeleton";
 import { getActiveSection, inSection } from "@/lib/sections";
 
 function fmtTime(t: string) {
@@ -111,14 +110,11 @@ export default function DashboardPage() {
   const [posInvoices, setPosInvoices] = useState<SalonInvoice[]>([]);
   const [today] = useState(() => new Date().toLocaleDateString("en-CA"));
   const [month, setMonth] = useState(() => new Date().toLocaleDateString("en-CA").slice(0, 7));
-  // Until the first sync lands, every figure would read 0 — show placeholders instead.
-  const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
     syncFromDB().finally(() => {
       if (cancelled) return;
-      setLoaded(true);
       setAppointments(getStoredAppointments());
       setClients(getStoredClients());
       setStaffList(getStoredStaff());
@@ -187,8 +183,6 @@ export default function DashboardPage() {
   const todayTransactionCount = todayPosInvoices.length;
   const activeStaffCount = staffListScoped.length;
   const scopedTodayTotal = todayApptsScoped.reduce((s, a) => s + a.totalAmount, 0);
-
-  if (!loaded) return <PageSkeleton />;
 
   return (
     <div className="dash-page dashboard-polish" style={{ background: "#ffffff", minHeight: "100vh", display: "flex", flexDirection: "column", gap: 20 }}>
