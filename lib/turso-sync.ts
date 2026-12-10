@@ -57,7 +57,23 @@ export function pruneOtherAccountCaches(currentOwnerId: string): number {
   return removed;
 }
 
-export async function syncFromDB(): Promise<void> {
+// One download per account+branch at a time, reused for 5 s after it lands.
+// Every page calls syncFromDB on mount right after the dashboard's own first
+// sync; without this each page downloaded everything a second time and showed
+// "no invoices / PKR 0" until its copy arrived.
+let lastSync: { key: string; run: Promise<void>; doneAt?: number } | null = null;
+export function syncFromDB(): Promise<void> {
+  const user = getCurrentUser();
+  const key = `${user?.salonOwnerId || user?.id}|${getActiveLocationFilter()}`;
+  if (lastSync?.key === key && (lastSync.doneAt === undefined || Date.now() - lastSync.doneAt < 5000)) return lastSync.run;
+  const entry: { key: string; run: Promise<void>; doneAt?: number } = { key, run: pullFromDB() };
+  const done = () => { entry.doneAt = Date.now(); };
+  entry.run.then(done, done);
+  lastSync = entry;
+  return entry.run;
+}
+
+async function pullFromDB(): Promise<void> {
   const user = getCurrentUser();
   if (!user) return;
   const dataOwnerId = user.salonOwnerId || user.id;
