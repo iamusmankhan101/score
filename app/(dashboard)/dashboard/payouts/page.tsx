@@ -13,7 +13,7 @@ import { getSalonInvoices, type SalonInvoice } from "@/lib/salon-invoices";
 import { fmtCurrency as fmt } from "@/lib/format";
 import {
   Wallet, X, Trash2, Clock, TrendingUp, Users as UsersIcon,
-  CheckCircle2, Banknote, FileDown, AlertCircle, RefreshCw,
+  CheckCircle2, Banknote, FileDown, AlertCircle, RefreshCw, Check,
 } from "lucide-react";
 import PageTitle from "@/components/page-title";
 import PayoutSlipPrint from "@/components/payout-slip-print";
@@ -560,6 +560,7 @@ export default function PayoutsPage() {
   const [deleteTarget, setDeleteTarget] = useState<Payout | null>(null);
   const [viewingSlipFor, setViewingSlipFor] = useState<Payout | null>(null);
   const [historyFilter, setHistoryFilter] = useState<"all" | PayoutStatus>("all");
+  const [mobileTab, setMobileTab] = useState<PayoutStatus>("pending");
   const [syncFailed, setSyncFailed] = useState(false);
   const [retryingSync, setRetryingSync] = useState(false);
   // Strict-locked to the active dashboard section, same rule as Staff —
@@ -683,6 +684,72 @@ export default function PayoutsPage() {
         />
       )}
 
+      {/* ── Phones: pending hero, Pending/Paid tabs, one row per payout ── */}
+      {(() => {
+        const rows = payouts.filter((p) => p.status === mobileTab).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+        const pendingStaff = new Set(payouts.filter((p) => p.status === "pending").map((p) => p.staffId)).size;
+        const tints = [["#ede9fe", "#6d28d9"], ["#ccfbf1", "#0f766e"], ["#fce7f3", "#be185d"], ["#fef3c7", "#b45309"], ["#e0e7ff", "#4338ca"]];
+        const basis = (p: Payout) =>
+          p.payType === "commission" ? `${p.commissionRate ?? 0}% of ${fmt(p.revenueGenerated)}`
+          : p.payType === "both" ? `${p.commissionRate ?? 0}% of ${fmt(p.revenueGenerated)} + salary`
+          : p.payType === "daily" ? `${p.daysWorked ?? 0} days × ${fmt(p.dailyRate ?? 0)}`
+          : "Fixed salary";
+        return (
+          <div className="mobile-only mobile-only-flex" style={{ flexDirection: "column", gap: 16 }}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+              <h1 className="m-h1">Payroll</h1>
+              <button type="button" className="m-chip" onClick={() => setRulesOpen(true)}>Fines &amp; extra pay</button>
+            </div>
+            <div className="m-hero">
+              <div style={{ fontSize: 14.5, opacity: 0.85 }}>Pending payouts · {pendingStaff} staff{activeSection !== "all" ? ` · ${activeSection}` : ""}</div>
+              <div style={{ fontSize: 36, fontWeight: 700, letterSpacing: "-0.03em", marginTop: 4 }}>{fmt(stats.pendingTotal)}</div>
+              <div style={{ fontSize: 13.5, opacity: 0.8, marginTop: 4 }}>Paid this month {fmt(stats.paidThisMonth)}</div>
+              {syncFailed && (
+                <button type="button" onClick={retrySync} disabled={retryingSync} style={{ marginTop: 14, width: "100%", padding: "13px 0", borderRadius: 16, border: 0, background: "#fff", color: "#b91c1c", fontSize: 15, fontWeight: 700, cursor: "pointer" }}>
+                  {retryingSync ? "Retrying…" : "Not synced — tap to retry"}
+                </button>
+              )}
+            </div>
+            <div className="m-seg">
+              {(["pending", "paid"] as const).map((t) => (
+                <button key={t} type="button" className={mobileTab === t ? "is-active" : ""} onClick={() => setMobileTab(t)}>
+                  {t === "pending" ? `Pending (${stats.pendingCount})` : "Paid"}
+                </button>
+              ))}
+            </div>
+            <div className="m-list">
+              {rows.length === 0 ? (
+                <div style={{ padding: "28px 18px", textAlign: "center", color: "#8b8b99", fontSize: 14 }}>
+                  {mobileTab === "pending" ? "Nothing waiting to be paid. Process a payout from the staff list below." : "No paid payouts yet."}
+                </div>
+              ) : rows.map((p, i) => {
+                const [bg, fg] = tints[i % tints.length];
+                return (
+                  <div key={p.id} className="m-row" onClick={() => setViewingSlipFor(p)}>
+                    <span className="m-avatar" style={{ background: bg, color: fg }}>{p.staffName.split(" ").map((w) => w[0]).slice(0, 2).join("").toUpperCase()}</span>
+                    <span style={{ flex: 1, minWidth: 0 }}>
+                      <span className="m-ellipsis" style={{ display: "block", fontSize: 16, fontWeight: 700, color: "#111118" }}>{p.staffName}</span>
+                      <span className="m-ellipsis" style={{ display: "block", fontSize: 13, color: "#6b7280", marginTop: 2 }}>
+                        {mobileTab === "paid" && p.paidDate ? `Paid ${fmtDate(p.paidDate)}` : basis(p)}
+                      </span>
+                    </span>
+                    <span style={{ fontSize: 16, fontWeight: 700, color: "#111118" }}>{Math.round(p.totalAmount).toLocaleString()}</span>
+                    {p.status === "pending" && (
+                      <button type="button" aria-label={`Mark ${p.staffName} as paid`} onClick={(e) => { e.stopPropagation(); setMarkPaidTarget(p); }}
+                        style={{ width: 46, height: 46, borderRadius: 14, border: "1px solid #e5e5ec", background: "#fff", display: "grid", placeItems: "center", cursor: "pointer", flexShrink: 0 }}>
+                        <Check size={20} color="#047857" />
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+            <div style={{ fontSize: 13.5, color: "#6b7280" }}>Commissions update automatically from every checkout. Tap a row for the salary slip.</div>
+          </div>
+        );
+      })()}
+
+      <div className="desktop-only" style={{ display: "flex", flexDirection: "column", gap: 20 }}>
       {/* Header */}
       <PageTitle
         icon={<Wallet size={24} />}
@@ -723,6 +790,7 @@ export default function PayoutsPage() {
             </div>
           </div>
         ))}
+      </div>
       </div>
 
       {/* Staff roster */}
@@ -809,7 +877,8 @@ export default function PayoutsPage() {
         </div>
       )}
 
-      {/* Payout history */}
+      {/* Payout history (phones use the Pending/Paid list at the top) */}
+      <div className="desktop-only" style={{ display: "flex", flexDirection: "column", gap: 20 }}>
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: 8 }}>
         <div style={{ fontSize: 14, fontWeight: 800, color: "#1a1a2e" }}>Payout History</div>
         <div className="filter-tabs" style={{ display: "flex", gap: 6, background: "#f4f4f9", border: "1px solid #e3e0eb", borderRadius: 12, padding: 4 }}>
@@ -880,6 +949,7 @@ export default function PayoutsPage() {
           </table>
         </div>
       )}
+      </div>
     </div>
   );
 }

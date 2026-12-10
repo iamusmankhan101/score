@@ -3,7 +3,7 @@
 import ReferrerSelect from "@/components/referrer-select";
 import { useState, useEffect } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { getStoredClients, getStoredAppointments, saveClients } from "@/lib/storage";
+import { getStoredClients, getStoredAppointments, saveClients, getStoredStaff } from "@/lib/storage";
 import { syncWalletPass } from "@/lib/turso-sync";
 import { getSalonInvoices, revenueAmount, type SalonInvoice } from "@/lib/salon-invoices";
 import { BEAUTY_PROFILES } from "@/lib/mock-data";
@@ -21,7 +21,9 @@ import {
   ArrowLeft, Phone, Mail, Calendar, Heart, Star, Camera, X,
   Plus, Edit2, TrendingUp, Clock, Users, Scissors,
   ChevronDown, ChevronUp, CheckCircle2, AlertTriangle, FileDown,
+  MessageCircle, CalendarDays, MoreHorizontal,
 } from "lucide-react";
+import Link from "next/link";
 
 const TAG_COLORS: Record<string, { color: string; bg: string }> = {
   VIP:      { color: "#7C3AED", bg: "#EDE9FE" },
@@ -97,6 +99,7 @@ export default function ClientProfilePage() {
   });
   const [editingNotes, setEditingNotes] = useState(false);
   const [notesDraft, setNotesDraft] = useState("");
+  const [mobileMenu, setMobileMenu] = useState(false);
 
   // The edit form sits low in the side column — below Notes once the columns
   // stack on phones/tablets — so bring it into view when Edit is tapped.
@@ -277,6 +280,93 @@ export default function ClientProfilePage() {
           </button>
         </div>
       </div>
+
+      {/* ── Phone header (design: avatar + tier, Call / WhatsApp / Book, stats, pinned note) ── */}
+      {(() => {
+        const ls = settingsStore.loyalty as LoyaltySettings;
+        const tier = ls.enabled ? getTier(client.loyaltyPointsEarned ?? 0, ls) : "none";
+        const initials = client.name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase();
+        const short = (n: number) => n >= 100000 ? `${(n / 1000).toFixed(0)}k` : n >= 1000 ? `${(n / 1000).toFixed(1).replace(/\.0$/, "")}k` : String(Math.round(n));
+        const wa = client.phone ? normalizePhone(client.phone) : "";
+        return (
+          <div className="mobile-only" style={{ paddingBottom: 4 }}>
+            <div style={{
+              position: "relative", overflow: "hidden", textAlign: "center", padding: "14px 18px 22px",
+              background: "radial-gradient(circle at 105% 0%, transparent 80px, rgba(124,58,237,.10) 81px, transparent 82px), radial-gradient(circle at 105% 0%, transparent 125px, rgba(124,58,237,.08) 126px, transparent 127px), radial-gradient(circle at 105% 0%, transparent 170px, rgba(124,58,237,.06) 171px, transparent 172px), #f3f0ff",
+            }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", position: "relative" }}>
+                <button type="button" className="m-icon-btn" onClick={() => router.push("/dashboard/clients")} aria-label="Back"><ArrowLeft size={20} /></button>
+                <span style={{ fontSize: 19, fontWeight: 700, color: "#111118" }}>{term("Client", clinic)}</span>
+                <button type="button" className="m-icon-btn" onClick={() => setMobileMenu((v) => !v)} aria-label="More"><MoreHorizontal size={20} /></button>
+                {mobileMenu && (
+                  <div className="m-card" style={{ position: "absolute", right: 0, top: 54, zIndex: 20, padding: 6, textAlign: "left", minWidth: 180 }}>
+                    <button type="button" onClick={() => { setMobileMenu(false); setEditing(true); setTimeout(() => document.getElementById("client-edit-form")?.scrollIntoView({ behavior: "smooth" }), 50); }} style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", padding: "12px 14px", border: 0, background: "none", fontSize: 15, fontWeight: 600, cursor: "pointer" }}><Edit2 size={16} /> Edit profile</button>
+                    <button type="button" onClick={() => { setMobileMenu(false); exportClientPdf(client, appointments, ls, settingsStore.salon.name as string); }} style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", padding: "12px 14px", border: 0, background: "none", fontSize: 15, fontWeight: 600, cursor: "pointer" }}><FileDown size={16} /> Export PDF</button>
+                  </div>
+                )}
+              </div>
+              <div style={{ position: "relative", display: "inline-block", marginTop: 14 }}>
+                <span style={{
+                  width: 108, height: 108, borderRadius: "50%", display: "grid", placeItems: "center", overflow: "hidden",
+                  background: "#ede9fe", color: "#5b21b6", fontSize: 34, fontWeight: 700,
+                  boxShadow: tier === "none" ? "0 0 0 4px #fff" : `0 0 0 4px #fff, 0 0 0 7px ${tier === "gold" ? "#fbbf24" : TIER_META[tier].color}`,
+                }}>
+                  {client.photo
+                    // eslint-disable-next-line @next/next/no-img-element -- data: URL from local storage, not a remote asset
+                    ? <img src={client.photo} alt={client.name} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                    : initials}
+                </span>
+                {tier !== "none" && (
+                  <span style={{ position: "absolute", left: "50%", bottom: -10, transform: "translateX(-50%)", fontSize: 11, fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase", background: tier === "gold" ? "#fbbf24" : TIER_META[tier].bg, color: TIER_META[tier].color, padding: "3px 10px", borderRadius: 999 }}>
+                    {TIER_META[tier].label}
+                  </span>
+                )}
+              </div>
+              <div style={{ fontSize: 28, fontWeight: 700, color: "#111118", letterSpacing: "-0.02em", marginTop: 18 }}>{client.name}</div>
+              <div style={{ fontSize: 15, color: "#4b4b5c", marginTop: 4 }}>
+                {[client.phone, ls.enabled ? `${(client.loyaltyPoints ?? 0).toLocaleString()} pts` : ""].filter(Boolean).join(" · ")}
+              </div>
+            </div>
+
+            <div style={{ padding: "16px 18px 0", display: "flex", flexDirection: "column", gap: 16 }}>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 10 }}>
+                {client.phone ? (
+                  <a href={`tel:${client.phone}`} className="m-card" style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, padding: "15px 0", fontSize: 15.5, fontWeight: 700, color: "#111118", textDecoration: "none" }}><Phone size={18} /> Call</a>
+                ) : <span />}
+                {wa ? (
+                  <a href={`https://wa.me/${wa}`} target="_blank" rel="noreferrer" className="m-card" style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, padding: "15px 0", fontSize: 15.5, fontWeight: 700, color: "#047857", textDecoration: "none" }}><MessageCircle size={18} /> WhatsApp</a>
+                ) : <span />}
+                <Link href={`/dashboard/appointments?book=1&clientId=${client.id}`} style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, padding: "15px 0", borderRadius: 22, background: "#7C3AED", color: "#fff", fontSize: 15.5, fontWeight: 700, textDecoration: "none", boxShadow: "0 10px 22px rgba(124,58,237,.3)" }}><CalendarDays size={18} /> Book</Link>
+              </div>
+
+              <div className="m-card" style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", padding: "18px 0" }}>
+                {[
+                  [String(totalVisits), "Visits"],
+                  [`PKR ${short(totalSpend)}`, "Lifetime"],
+                  [lastVisit ? new Date(`${lastVisit.slice(0, 10)}T12:00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "short" }) : "—", "Last visit"],
+                ].map(([value, label], i) => (
+                  <div key={label} style={{ textAlign: "center", borderLeft: i ? "1px solid #ececf2" : "none" }}>
+                    <div style={{ fontSize: 20, fontWeight: 700, color: "#111118" }}>{value}</div>
+                    <div style={{ fontSize: 13, color: "#6b7280", marginTop: 3 }}>{label}</div>
+                  </div>
+                ))}
+              </div>
+
+              {client.notes && (
+                <div style={{ display: "flex", gap: 12, padding: 16, borderRadius: 22, background: "#fefce8", border: "1px solid #fde68a" }}>
+                  <AlertTriangle size={20} color="#b45309" style={{ flexShrink: 0, marginTop: 1 }} />
+                  <div>
+                    <div style={{ fontSize: 14.5, fontWeight: 700, color: "#92400e" }}>
+                      Pinned note{(() => { const n = client.preferredStaffId && getStoredStaff().find((st) => st.id === client.preferredStaffId)?.name; return n ? ` · prefers ${n.split(" ")[0]}` : ""; })()}
+                    </div>
+                    <div style={{ fontSize: 15, color: "#2b2b38", lineHeight: 1.5, marginTop: 3, whiteSpace: "pre-wrap" }}>{client.notes}</div>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      })()}
 
       <div className="cd-body" style={{ padding: "24px 28px", maxWidth: 1200, margin: "0 auto", display: "flex", flexDirection: "column", gap: 20 }}>
 

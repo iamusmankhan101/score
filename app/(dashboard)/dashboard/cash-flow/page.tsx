@@ -6,7 +6,6 @@ import { getSalonInvoices, revenueAmount } from "@/lib/salon-invoices";
 import { getExpenses, restoreExpensesCache, saveExpenses, addExpense, updateExpense, applyExpenseStock, expenseItemsTotal, linkExpenseItemsToInventory, type Expense, type ExpenseCategory, type ExpenseItem } from "@/lib/expenses";
 import { getManualCashIncome, saveManualCashIncome, PETTY_CASH_CATEGORY, type ManualCashIncome } from "@/lib/cash-flow-income";
 import type { Appointment, InventoryItem } from "@/lib/types";
-import MobilePageHeader from "@/components/mobile-page-header";
 import PageTitle from "@/components/page-title";
 import { fmtCurrency as fmt } from "@/lib/format";
 import { syncFromDB } from "@/lib/turso-sync";
@@ -181,6 +180,12 @@ export default function CashFlowPage() {
       const storedIncome = cashFlowScoped ? [] : getManualCashIncome();
       setManualIncome(storedIncome.filter(entry => entry.category !== PETTY_CASH_CATEGORY));
       setPettyCash(storedIncome.filter(entry => entry.category === PETTY_CASH_CATEGORY));
+      // Home's "Expense" quick action: /dashboard/cash-flow?add=1 opens the add-expense form.
+      if (new URLSearchParams(window.location.search).get("add") === "1") {
+        window.history.replaceState(null, "", window.location.pathname);
+        setInventory(getStoredInventory());
+        setShowForm(true);
+      }
     });
     return () => { cancelled = true; };
   }, [cashFlowScoped, activeSection]);
@@ -1119,13 +1124,105 @@ export default function CashFlowPage() {
 
   return (
     <div style={{ background: "#ffffff", minHeight: "100vh" }}>
-      <MobilePageHeader title="Cash Flow" subtitle={cfg.label} action={{ label: "Add Expense", onClick: openAdd }} />
 
       <div className="dash-page dashboard-polish" style={{ background: "#ffffff", display: "flex", flexDirection: "column", gap: 20, paddingTop: 20, minHeight: "100vh" }}>
 
+        {/* ── Phones: design summary (period switch, net card, bars, where money went) ── */}
+        <div className="mobile-only mobile-only-flex" style={{ flexDirection: "column", gap: 16 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <h1 className="m-h1" style={{ flex: 1 }}>Cash flow</h1>
+            <button type="button" className="m-icon-btn" onClick={exportPDF} aria-label="Download PDF"><Download size={20} /></button>
+            <button type="button" className="m-icon-btn" onClick={openAdd} aria-label="Add expense"><Plus size={22} /></button>
+          </div>
+          <div className="m-seg">
+            {(["today", "7d", "30d", "1y"] as Period[]).map((k) => (
+              <button key={k} type="button" className={period === k ? "is-active" : ""} onClick={() => setPeriod(k)}>
+                {k === "today" ? "Today" : k === "7d" ? "Week" : k === "30d" ? "Month" : "Year"}
+              </button>
+            ))}
+          </div>
+
+          <div className="m-card" style={{ padding: 20 }}>
+            <div style={{ fontSize: 14, color: "#6b7280" }}>
+              Net cash flow · {period === "today" ? "today" : period === "7d" ? "last 7 days" : period === "30d" ? "last 30 days" : period === "1y" ? "last 12 months" : `${rangeStart} → ${filterEnd}`}
+              {cashFlowScoped ? ` · ${activeSection}` : ""}
+            </div>
+            <div style={{ fontSize: 34, fontWeight: 700, letterSpacing: "-0.03em", color: netCashFlow < 0 ? "#dc2626" : "#111118", marginTop: 4 }}>
+              {netCashFlow < 0 ? "−" : ""}{fmt(Math.abs(netCashFlow))}
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, marginTop: 14 }}>
+              {[["Income", periodIncome, "#7C3AED"], ["Expenses", totalExpense, "#ddd6fe"]].map(([label, value, color]) => (
+                <div key={label as string}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 14, color: "#6b7280" }}>
+                    <span style={{ width: 10, height: 10, borderRadius: 3, background: color as string }} /> {label}
+                  </div>
+                  <div style={{ fontSize: 18, fontWeight: 700, color: "#111118", marginTop: 3 }}>{fmt(value as number)}</div>
+                </div>
+              ))}
+            </div>
+            {periodIncome + totalExpense > 0 && (
+              <div style={{ display: "flex", gap: 3, height: 10, marginTop: 16 }}>
+                <div style={{ flex: periodIncome, background: "#7C3AED", borderRadius: 6 }} />
+                <div style={{ flex: totalExpense, background: "#ddd6fe", borderRadius: 6 }} />
+              </div>
+            )}
+            {pendingExpense > 0 && <div style={{ fontSize: 12.5, color: "#b45309", marginTop: 10 }}>{fmt(pendingExpense)} of expenses still unpaid</div>}
+          </div>
+
+          {chartData.length > 1 && (
+            <div className="m-card" style={{ padding: 20 }}>
+              <div className="m-section-title" style={{ fontSize: 17 }}>Income vs expenses</div>
+              <div style={{ display: "flex", alignItems: "flex-end", gap: chartData.length > 14 ? 2 : 8, height: 150, marginTop: 18 }}>
+                {chartData.map((bar, i) => {
+                  const last = i === chartData.length - 1;
+                  return (
+                    <div key={i} style={{ flex: 1, height: "100%", display: "flex", alignItems: "flex-end", gap: chartData.length > 14 ? 1 : 4 }}>
+                      <div style={{ flex: 1, height: `${Math.max((bar.income / maxChart) * 100, 1)}%`, background: last ? "#7C3AED" : "#a78bfa", borderRadius: "6px 6px 0 0" }} />
+                      <div style={{ flex: 1, height: `${Math.max((bar.expense / maxChart) * 100, 1)}%`, background: "#e4dcfd", borderRadius: "6px 6px 0 0" }} />
+                    </div>
+                  );
+                })}
+              </div>
+              <div style={{ display: "flex", gap: chartData.length > 14 ? 2 : 8, marginTop: 8 }}>
+                {chartData.map((bar, i) => {
+                  const step = Math.ceil(chartData.length / 7);
+                  const last = i === chartData.length - 1;
+                  return (
+                    <div key={i} style={{ flex: 1, textAlign: "center", fontSize: 12, fontWeight: last ? 700 : 500, color: last ? "#111118" : "#6b7280", overflow: "visible", whiteSpace: "nowrap" }}>
+                      {(chartData.length - 1 - i) % step === 0 ? bar.label : ""}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {categoryBreakdown.length > 0 && (
+            <div className="m-card" style={{ padding: 20 }}>
+              <div className="m-section-title" style={{ fontSize: 17, marginBottom: 12 }}>Where money went</div>
+              <div style={{ display: "grid", gap: 14 }}>
+                {categoryBreakdown.map((c) => {
+                  const pct = totalExpense > 0 ? Math.round((c.amount / totalExpense) * 100) : 0;
+                  return (
+                    <div key={c.key}>
+                      <div style={{ display: "flex", justifyContent: "space-between", gap: 10, fontSize: 15.5 }}>
+                        <span className="m-ellipsis" style={{ color: "#111118" }}>{c.label} <span style={{ color: "#6b7280" }}>{pct}%</span></span>
+                        <span style={{ fontWeight: 700, color: "#111118" }}>{Math.round(c.amount).toLocaleString()}</span>
+                      </div>
+                      <div style={{ height: 8, borderRadius: 4, background: "#f1f1f4", marginTop: 7 }}>
+                        <div style={{ width: `${pct}%`, height: "100%", borderRadius: 4, background: "#7C3AED" }} />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+
         {/* ── Header row ──────────────────────────────────────────────── */}
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 10 }}>
-          {/* Phones already show the title in MobilePageHeader above. */}
+          {/* Phones show their own title in the summary above. */}
           <div className="desktop-only">
           <PageTitle
             icon={<Wallet size={24} />}
@@ -1330,7 +1427,7 @@ export default function CashFlowPage() {
 
         {/* ── Chart (compact) ─────────────────────────────────────────── */}
         {chartData.length > 1 && (
-          <div style={{ background: "#fff", borderRadius: 18, border: "1px solid rgba(226,223,235,.95)", padding: "18px 24px", boxShadow: "0 8px 28px rgba(38,25,75,.04)" }}>
+          <div className="cf-chart" style={{ background: "#fff", borderRadius: 18, border: "1px solid rgba(226,223,235,.95)", padding: "18px 24px", boxShadow: "0 8px 28px rgba(38,25,75,.04)" }}>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 16 }}>
               <span style={{ fontSize: 14, fontWeight: 800, color: "#1a1a2e" }}>Income vs Expenses</span>
               <div style={{ display: "flex", gap: 16 }}>

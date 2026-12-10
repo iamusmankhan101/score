@@ -1,0 +1,173 @@
+/* ════════════════════════════════════════════════════════════
+   MOBILE UI KIT — phone layout of the staff app (≤ 768px).
+   Every rule here sits inside the media query, so desktop is untouched.
+════════════════════════════════════════════════════════════ */
+
+@media (max-width: 768px) {
+  main { background: #f7f7f9 !important; }
+  .dash-page { background: transparent !important; }
+  .cal-legend { display: none !important; }
+  .mobile-only.m-inline { display: inline !important; }
+
+  /* Client profile: the phone header replaces the top bar, hero and stats */
+  .detail-page-polish { background: #f7f7f9 !important; }
+  .detail-page-polish .cd-topbar, .detail-page-polish .cd-hero, .detail-page-polish .cd-stats { display: none !important; }
+  .detail-page-polish .cd-body { padding: 16px 18px 28px !important; }
+
+  .table-scroll-wrap { border-radius: 22px !important; border-color: #ececf2 !important; }
+
+  /* Cash flow: the phone summary replaces the period tabs, stat strip and chart */
+  .cf-periods, .cf-add-main, .cf-stats, .cf-chart { display: none !important; }
+
+  /* POS cart tab as the design's Checkout screen */
+  .pos-cart-panel { background: #f7f7f9 !important; border: 0 !important; box-shadow: none !important; padding-bottom: 96px; }
+  .pos-cart-item { background: #fff !important; border: 1px solid #ececf2 !important; border-radius: 18px !important; }
+  .pos-cart-item-bar { display: none; }
+  .pos-total { background: #fff !important; border: 1px solid #ececf2; box-shadow: none !important; border-radius: 20px !important; padding: 16px 18px !important; }
+  .pos-total > div:first-child > div:first-child { color: #2b2b38 !important; font-size: 15px !important; font-weight: 700 !important; }
+  .pos-total > div:first-child > div:last-child { color: #111118 !important; font-size: 30px !important; }
+  .pos-total > div:last-child { display: none; }
+  .pos-pay-grid { gap: 10px !important; }
+  .pos-pay-grid > button { flex-direction: row !important; justify-content: center; gap: 8px !important; padding: 15px 6px !important; border-radius: 16px !important; transform: none !important; }
+  .pos-pay-grid > button > span:last-child { font-size: 14px !important; }
+  .pos-complete {
+    position: fixed; left: 14px; right: 14px; width: auto !important; z-index: 40;
+    bottom: calc(66px + env(safe-area-inset-bottom, 0px)); border-radius: 18px !important; padding: 18px 0 !important; font-size: 16px !important;
+  }
+
+  /* New-booking form (appointments CreateModal) as a full phone screen */
+  .nb-sheet { height: 100dvh !important; max-height: 100dvh !important; border-radius: 0 !important; background: #f7f7f9 !important; box-shadow: none !important; }
+  .nb-body { padding: 12px 18px 0 !important; gap: 20px !important; }
+  .nb-body .form-field-label { font-size: 16px !important; color: #2b2b38 !important; text-transform: none !important; letter-spacing: -0.01em !important; margin-bottom: 4px; }
+  .nb-svc { padding: 14px 16px !important; border-radius: 18px !important; background: #fff !important; }
+  .nb-svc input[type="checkbox"] { width: 22px !important; height: 22px !important; }
+  .nb-svc > div > div > div > div:first-child { font-size: 15.5px !important; font-weight: 700 !important; }
+  .nb-svc > div > div > div > div:last-child { font-size: 13px !important; color: #6b7280 !important; }
+  .nb-actions {
+    position: sticky; bottom: 0; z-index: 2; background: #fff; border-top: 1px solid #ececf2;
+    margin: 4px -18px 0; padding: 14px 18px calc(14px + env(safe-area-inset-bottom, 0px)) !important; align-items: center;
+  }
+  .nb-actions > button:last-child { flex: 0 0 auto !important; padding: 16px 24px !important; border-radius: 18px !important; font-size: 16px !important; font-weight: 700 !important; }
+
+  .m-page { padding: 8px 18px 28px; display: flex; flex-direction: column; gap: 18px; }
+
+  .m-h1 { font-size: 30px; font-weight: 700; letter-spacing: -0.03em; color: #111118; line-height: 1.1; margin: 0; }
+  .m-section-title { font-size: 19px; font-weight: 700; letter-spacing: -0.02em; color: #111118; }
+  .m-link { font-size: 14px; font-weight: 700; color: #7C3AED; text-decoration: none; background: none; border: 0; padding: 0; cursor: pointer; }
+  .m-muted { color: #6b7280; }
+
+  .m-card {
+    background: #fff; border: 1px solid #ececf2; border-radius: 22px;
+    box-shadow: 0 6px 20px rgba(30, 20, 60, 0.04);
+  }
+
+  /* Deep purple hero card with soft concentric rings top-right */
+  .m-hero {
+    position: relative; overflow: hidden; color: #fff; border-radius: 26px; padding: 22px 20px 18px;
+    background:
+      radial-gradient(circle at 92% 0%, transparent 70px, rgba(255,255,255,.10) 71px, transparent 72px),
+      radial-gradient(circle at 92% 0%, transparent 100px, rgba(255,255,255,.08) 101px, transparent 102px),
+      radial-gradient(circle at 92% 0%, transparent 130px, rgba(255,255,255,.06) 131px, transparent 132px),
+      linear-gradient(160deg, #6d28d9 0%, #5b21b6 100%);
+    box-shadow: 0 14px 34px rgba(91, 33, 182, 0.28);
+  }
+  .m-glass { background: rgba(255,255,255,.12); border-radius: 16px; padding: 10px 14px; }
+
+  /* Status pills */
+  .m-pill { display: inline-flex; align-items: center; gap: 5px; padding: 6px 12px; border-radius: 999px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+  .m-pill--green  { background: #ecfdf5; color: #047857; }
+  .m-pill--purple { background: #ede9fe; color: #6d28d9; }
+  .m-pill--amber  { background: #fffbeb; color: #b45309; }
+  .m-pill--grey   { background: #f3f4f6; color: #6b7280; }
+  .m-pill--red    { background: #fef2f2; color: #b91c1c; }
+  .m-pill--yellow { background: #fbbf24; color: #3b2600; }
+
+  /* Segmented control */
+  .m-seg { display: flex; background: #ececf1; border-radius: 16px; padding: 4px; gap: 2px; }
+  .m-seg > button { flex: 1; border: 0; background: transparent; border-radius: 12px; padding: 10px 12px; font-size: 14px; font-weight: 700; color: #6b7280; cursor: pointer; }
+  .m-seg > button.is-active { background: #fff; color: #111118; box-shadow: 0 2px 6px rgba(0,0,0,.06); }
+
+  /* Chips */
+  .m-chip { display: inline-flex; align-items: center; gap: 8px; padding: 10px 16px; border-radius: 999px; border: 1px solid #e5e5ec; background: #fff; font-size: 14px; font-weight: 700; color: #111118; cursor: pointer; white-space: nowrap; }
+  .m-chip.is-active { background: #7C3AED; border-color: #7C3AED; color: #fff; }
+
+  .m-icon-btn {
+    width: 46px; height: 46px; border-radius: 50%; border: 1px solid #e5e5ec; background: #fff;
+    display: grid; place-items: center; color: #111118; cursor: pointer; flex-shrink: 0; position: relative; text-decoration: none;
+  }
+
+  /* Lists */
+  .m-list { background: #fff; border: 1px solid #ececf2; border-radius: 22px; overflow: hidden; box-shadow: 0 6px 20px rgba(30,20,60,.04); }
+  .m-row { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-bottom: 1px solid #f0f0f4; color: inherit; text-decoration: none; cursor: pointer; }
+  .m-row:last-child { border-bottom: 0; }
+
+  .m-avatar { width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; font-size: 14px; font-weight: 700; flex-shrink: 0; background: #ede9fe; color: #6d28d9; }
+
+
+  /* Sticky bottom action bar */
+  .m-sticky-bar {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 46; background: #fff; border-top: 1px solid #ececf2;
+    padding: 14px 18px calc(14px + env(safe-area-inset-bottom, 0px)); display: flex; align-items: center; gap: 14px;
+  }
+  .m-btn-primary {
+    border: 0; border-radius: 18px; background: #7C3AED; color: #fff; font-size: 16px; font-weight: 700;
+    padding: 16px 22px; cursor: pointer; box-shadow: 0 10px 24px rgba(124,58,237,.3);
+  }
+
+
+  /* ── Page app bar: transparent, big bold title, menu button on the left ── */
+  .mobile-app-bar {
+    background: rgba(247,247,249,.92) !important; border-bottom: 0 !important; height: 64px !important; padding: 0 18px !important;
+  }
+  .mobile-app-bar-title { font-size: 22px !important; font-weight: 700 !important; letter-spacing: -0.02em !important; color: #111118 !important; }
+  .mobile-app-bar-subtitle { font-size: 12px !important; color: #7C3AED !important; }
+  .mobile-app-bar-action { border-radius: 14px !important; padding: 10px 14px !important; font-size: 13px !important; background: #7C3AED !important; }
+
+}
+
+
+.m-ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+
+/* Phones and tablets: the bottom bar and the shell's top bar (menu + branch) show up to 980px. */
+.m-topbar { display: none; }
+@media (max-width: 980px) {
+  /* Bottom sheet */
+  .m-sheet-backdrop { position: fixed; inset: 0; z-index: 1000; background: rgba(17, 17, 24, .45); display: flex; align-items: flex-end; }
+  .m-sheet {
+    width: 100%; max-height: 88dvh; overflow-y: auto; background: #fff; border-radius: 28px 28px 0 0;
+    padding: 10px 18px calc(20px + env(safe-area-inset-bottom, 0px)); animation: mSheetUp .25s cubic-bezier(.16,1,.3,1);
+  }
+  .m-sheet-handle { width: 40px; height: 5px; border-radius: 3px; background: #d4d4dc; margin: 0 auto 14px; }
+  .m-option { display: flex; align-items: center; gap: 14px; width: 100%; text-align: left; padding: 14px; border-radius: 20px; border: 1px solid #ececf2; background: #fff; cursor: pointer; }
+  .m-option.is-active { border: 2px solid #7C3AED; background: #f6f3ff; padding: 13px; }
+  .m-radio { width: 24px; height: 24px; border-radius: 50%; border: 2px solid #d4d4dc; flex-shrink: 0; display: grid; place-items: center; }
+  .m-option.is-active .m-radio { border: 0; background: #7C3AED; color: #fff; }
+  /* ── Bottom navigation (light, 5 tabs, pill behind the active icon) ── */
+  .bottom-nav {
+    background: rgba(255,255,255,.97) !important;
+    border-top: 1px solid #ececf2 !important;
+    height: calc(70px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+  .bottom-nav-item { color: #8b8b99; font-size: 11.5px; font-weight: 600; gap: 3px; }
+  .bottom-nav-item.active { color: #7C3AED; font-weight: 700; }
+  .bottom-nav-icon { display: grid; place-items: center; width: 56px; height: 32px; border-radius: 16px; }
+  .bottom-nav-item.active .bottom-nav-icon { background: #ede9fe; }
+  main { padding-bottom: calc(80px + env(safe-area-inset-bottom, 0px)) !important; }
+
+  .m-topbar {
+    display: flex; align-items: center; gap: 12px; padding: 12px 18px 0;
+  }
+  .m-topbar-menu {
+    width: 42px; height: 42px; border-radius: 50%; border: 1px solid #e5e5ec; background: #fff;
+    display: grid; place-items: center; color: #111118; cursor: pointer; flex-shrink: 0;
+  }
+  .m-branch-btn {
+    display: inline-flex; align-items: center; gap: 6px; min-width: 0; border: 0; background: none; padding: 6px 0;
+    color: #7C3AED; font-size: 15px; font-weight: 700; cursor: pointer;
+  }
+  .m-branch-btn:disabled { color: #4b4b5c; cursor: default; }
+  /* The big branch strip above every page: on phones, branches switch from the top bar's sheet. */
+  .location-strip { display: none !important; }
+}
+
+@keyframes mSheetUp { from { transform: translateY(100%); } to { transform: translateY(0); } }

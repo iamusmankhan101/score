@@ -326,12 +326,14 @@ export default function BookingSheet({
                     return (
                       <li key={s.id}>
                         <button className={`bk-svc${on ? " bk-svc-on" : ""}`} onClick={() => toggle(s.id)} aria-pressed={on}>
-                          <span className="bk-check">{on && <Check size={13} strokeWidth={3} />}</span>
-                          <span className="bk-svc-name">{s.name}</span>
-                          <span className="bk-svc-meta"><Clock size={11} /> {s.durationMin}m</span>
-                          <span className="bk-svc-price">
-                            {s.variablePrice && s.priceRangeMin != null ? `${formatMoney(s.priceRangeMin)}+` : formatMoney(s.price)}
+                          <span className="bk-svc-text">
+                            <span className="bk-svc-name">{s.name}</span>
+                            <span className="bk-svc-meta">
+                              <Clock size={11} /> {s.durationMin} min ·{" "}
+                              {s.variablePrice && s.priceRangeMin != null ? `${formatMoney(s.priceRangeMin)}+` : formatMoney(s.price)}
+                            </span>
                           </span>
+                          <span className="bk-add">{on ? <><Check size={13} strokeWidth={3} /> Added</> : "Add"}</span>
                         </button>
                       </li>
                     );
@@ -507,6 +509,15 @@ export default function BookingSheet({
 
         {/* ── Footer action ── */}
         <footer className="bk-foot">
+          {(step === "services" || step === "when") && serviceIds.length > 0 && (
+            <div className="bk-foot-sum">
+              <strong>{formatMoney(totalPrice)}{hasVariable ? "+" : ""}</strong>
+              <span>
+                {serviceIds.length} service{serviceIds.length === 1 ? "" : "s"} · {totalDuration} min
+                {step === "when" && date && time ? ` · ${days.find((d) => d.value === date)?.dow ?? ""} ${days.find((d) => d.value === date)?.dom ?? ""}, ${time12(time)}` : ""}
+              </span>
+            </div>
+          )}
           {step === "services" && (
             <button className="bk-primary" disabled={serviceIds.length === 0} onClick={() => setStep("when")}>
               {serviceIds.length === 0
@@ -662,15 +673,16 @@ function SheetStyles() {
         padding: 11px 14px; background: transparent; border: none; cursor: pointer; color: #1a1a2e; font: inherit;
       }
       .bk-svc:active { background: var(--ca-accent-dim, rgba(124,58,237,.08)); }
-      .bk-check {
-        width: 22px; height: 22px; border-radius: 7px; flex-shrink: 0;
-        border: 1.5px solid #d6d4e3; display: grid; place-items: center; color: #fff;
-        transition: background .12s ease, border-color .12s ease;
+      .bk-svc { padding: 13px 14px; }
+      .bk-svc-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+      .bk-svc-name { font-size: 15px; font-weight: 700; line-height: 1.3; }
+      .bk-svc-meta { display: inline-flex; align-items: center; gap: 4px; font-size: 12.5px; color: #8b8ba3; }
+      .bk-add {
+        flex-shrink: 0; display: inline-flex; align-items: center; gap: 4px;
+        padding: 7px 14px; border-radius: 999px; font-size: 13px; font-weight: 750;
+        border: 1.5px solid var(--ca-accent, #7C3AED); color: var(--ca-accent, #7C3AED); background: #fff;
       }
-      .bk-svc-on .bk-check { background: var(--ca-accent, #7C3AED); border-color: var(--ca-accent, #7C3AED); }
-      .bk-svc-name { flex: 1; min-width: 0; font-size: 14px; font-weight: 650; line-height: 1.35; }
-      .bk-svc-meta { flex-shrink: 0; display: inline-flex; align-items: center; gap: 3px; font-size: 11.5px; color: #a3a1b8; white-space: nowrap; }
-      .bk-svc-price { flex-shrink: 0; min-width: 72px; text-align: right; font-size: 13.5px; font-weight: 800; color: var(--ca-accent, #7C3AED); white-space: nowrap; }
+      .bk-svc-on .bk-add { background: var(--ca-accent, #7C3AED); color: #fff; }
 
       .bk-sec { display: flex; flex-direction: column; gap: 8px; }
       .bk-label { font-size: 12px; font-weight: 700; color: #6b6b8a; letter-spacing: .02em; }
@@ -684,7 +696,11 @@ function SheetStyles() {
         flex-shrink: 0; padding: 9px 15px; border-radius: 999px; cursor: pointer; white-space: nowrap;
         border: 1px solid rgba(26,26,46,.09); background: #fff; color: #1a1a2e; font: inherit; font-size: 13px; font-weight: 650;
       }
-      .bk-pill-on, .bk-day-on, .bk-time-on {
+      .bk-time-on {
+        background: var(--ca-accent-dim, rgba(124,58,237,.08)) !important; border: 1.5px solid var(--ca-accent, #7C3AED) !important;
+        color: var(--ca-accent, #7C3AED) !important;
+      }
+      .bk-pill-on, .bk-day-on {
         background: var(--ca-accent, #7C3AED) !important; border-color: var(--ca-accent, #7C3AED) !important; color: #fff !important;
       }
       .bk-day {
@@ -696,9 +712,9 @@ function SheetStyles() {
       .bk-day-dow { font-size: 11px; font-weight: 650; opacity: .75; }
       .bk-day-dom { font-size: 18px; font-weight: 800; letter-spacing: -.02em; }
       .bk-day-closed { font-size: 9.5px; font-weight: 600; }
-      .bk-times { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+      .bk-times { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
       .bk-time {
-        padding: 11px 0; border-radius: 12px; cursor: pointer; font: inherit; font-size: 13px; font-weight: 700;
+        padding: 12px 0; border-radius: 12px; cursor: pointer; font: inherit; font-size: 12.5px; font-weight: 700; white-space: nowrap;
         border: 1px solid rgba(26,26,46,.08); background: #fff; color: #1a1a2e;
       }
       .bk-pill:active, .bk-day:active, .bk-time:active { transform: scale(.95); }
@@ -756,7 +772,10 @@ function SheetStyles() {
       .bk-done p { margin: 0 0 14px; font-size: 13.5px; color: #6b6b8a; line-height: 1.55; max-width: 300px; }
       .bk-done .bk-summary { width: 100%; text-align: left; }
 
-      .bk-foot { padding: 10px 14px calc(12px + env(safe-area-inset-bottom)); border-top: 1px solid rgba(26,26,46,.06); background: #f6f5fa; }
+      .bk-foot { padding: 10px 14px calc(12px + env(safe-area-inset-bottom)); border-top: 1px solid rgba(26,26,46,.06); background: #fff; }
+      .bk-foot-sum { display: flex; align-items: baseline; gap: 8px; margin: 0 2px 9px; min-width: 0; }
+      .bk-foot-sum strong { font-size: 18px; font-weight: 800; letter-spacing: -.02em; color: #1a1a2e; flex-shrink: 0; }
+      .bk-foot-sum span { font-size: 12.5px; color: #8b8ba3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
       .bk-primary {
         width: 100%; padding: 15px 18px; border-radius: 15px; border: none; cursor: pointer;
         background: var(--ca-accent, #7C3AED); color: #fff; font: inherit; font-size: 15px; font-weight: 750;

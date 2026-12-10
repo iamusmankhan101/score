@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { useRouter, usePathname } from "next/navigation";
-import { AlertTriangle, CreditCard, LayoutDashboard, User, Users, ClipboardList, CheckCircle, XCircle, X, CalendarCheck, WifiOff, MapPin, Plus, Trash2 } from "lucide-react";
+import { AlertTriangle, CreditCard, Users, CheckCircle, XCircle, X, CalendarCheck, WifiOff, MapPin, Plus, Trash2, Home, CalendarDays, Wallet, Banknote, Menu, ChevronDown, Store, Check } from "lucide-react";
+import { canAccessHref } from "@/components/sidebar";
 import type { WaLogEntry } from "@/lib/whatsapp-scheduler";
 import Sidebar from "@/components/sidebar";
 import FloorTopBar from "@/components/floor-top-bar";
@@ -119,6 +120,39 @@ function SuspensionGate({ reason, staff = false }: { reason: string | null; staf
   );
 }
 
+const OPEN_BRANCH_SHEET = "sc:open-branch-sheet";
+
+/** Phone/tablet top row (≤ 980px, see app/mobile-ui.css): menu button + the branch you're in. */
+function MobileTopBar({ onMenu, canSwitchBranch }: { onMenu: () => void; canSwitchBranch: boolean }) {
+  const [label, setLabel] = useState("");
+  useEffect(() => {
+    function refresh() {
+      const locations = getSalonLocations();
+      const active = getActiveLocationFilter();
+      setLabel(locations.length > 1 || canSwitchBranch
+        ? locations.find((l) => l.id === active)?.name || "Main Branch"
+        : settingsStore.salon.name || getCurrentUser()?.salonName || "Salon Central");
+    }
+    refresh();
+    window.addEventListener(SETTINGS_CHANGED_EVENT, refresh);
+    return () => window.removeEventListener(SETTINGS_CHANGED_EVENT, refresh);
+  }, [canSwitchBranch]);
+
+  return (
+    <div className="m-topbar">
+      <button type="button" className="m-topbar-menu" onClick={onMenu} aria-label="Open menu">
+        <Menu size={20} />
+      </button>
+      <button type="button" className="m-branch-btn" disabled={!canSwitchBranch}
+        onClick={() => window.dispatchEvent(new Event(OPEN_BRANCH_SHEET))}>
+        <Store size={17} style={{ flexShrink: 0 }} />
+        <span className="m-ellipsis" style={{ display: "block" }}>{label}</span>
+        {canSwitchBranch && <ChevronDown size={16} style={{ flexShrink: 0 }} />}
+      </button>
+    </div>
+  );
+}
+
 function DashboardLocationSwitcher({ onLocationChange }: { onLocationChange: (locationId: string) => Promise<void> }) {
   const [locations, setLocations] = useState<SalonLocation[]>(() => getSalonLocations());
   const [activeLocation, setActiveLocation] = useState(() => getActiveLocationFilter());
@@ -130,6 +164,13 @@ function DashboardLocationSwitcher({ onLocationChange }: { onLocationChange: (lo
   const [confirmingDeleteId, setConfirmingDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [manageError, setManageError] = useState("");
+  // Phone "Switch branch" sheet, opened from the top bar's branch name (MobileTopBar below).
+  const [sheetOpen, setSheetOpen] = useState(false);
+  useEffect(() => {
+    const open = () => setSheetOpen(true);
+    window.addEventListener(OPEN_BRANCH_SHEET, open);
+    return () => window.removeEventListener(OPEN_BRANCH_SHEET, open);
+  }, []);
 
   useEffect(() => {
     function refresh() {
@@ -233,7 +274,51 @@ function DashboardLocationSwitcher({ onLocationChange }: { onLocationChange: (lo
 
   return (
     <>
-    <div style={{
+    {sheetOpen && (
+      <div className="m-sheet-backdrop" onClick={() => setSheetOpen(false)}>
+        <div className="m-sheet" role="dialog" aria-label="Switch branch" onClick={(e) => e.stopPropagation()}>
+          <div className="m-sheet-handle" />
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
+            <div style={{ fontSize: 24, fontWeight: 700, letterSpacing: "-0.02em", color: "#111118" }}>Switch branch</div>
+            <button type="button" onClick={() => setSheetOpen(false)} aria-label="Close" style={{ width: 44, height: 44, borderRadius: "50%", border: 0, background: "#f1f1f4", display: "grid", placeItems: "center", cursor: "pointer" }}>
+              <X size={20} />
+            </button>
+          </div>
+          <p style={{ margin: "0 0 16px", fontSize: 14, lineHeight: 1.5, color: "#6b7280" }}>
+            Each branch keeps its own bookings, sales, stock and staff. Pick a branch to work in it.
+          </p>
+          <div style={{ display: "grid", gap: 10 }}>
+            {locations.map((location, i) => {
+              const active = location.id === activeLocation;
+              const tints = [["#d1fae5", "#047857"], ["#fef3c7", "#b45309"], ["#fce7f3", "#be185d"], ["#e0e7ff", "#4338ca"]];
+              const [bg, fg] = tints[i % tints.length];
+              return (
+                <button key={location.id} type="button" disabled={switching} className={`m-option${active ? " is-active" : ""}`}
+                  onClick={async () => { await changeLocation(location.id); setSheetOpen(false); }}>
+                  <span style={{ width: 52, height: 52, borderRadius: 16, background: bg, color: fg, display: "grid", placeItems: "center", flexShrink: 0 }}>
+                    <MapPin size={22} />
+                  </span>
+                  <span style={{ flex: 1, minWidth: 0 }}>
+                    <span className="m-ellipsis" style={{ display: "block", fontSize: 17, fontWeight: 700, color: "#111118" }}>{location.name}</span>
+                    {(location.address || location.city) && (
+                      <span className="m-ellipsis" style={{ display: "block", fontSize: 13, color: "#6b7280", marginTop: 2 }}>
+                        {[location.address, location.city].filter(Boolean).join(", ")}
+                      </span>
+                    )}
+                  </span>
+                  <span className="m-radio">{active && <Check size={14} strokeWidth={3} />}</span>
+                </button>
+              );
+            })}
+            <button type="button" onClick={() => { setSheetOpen(false); setLocationError(""); setShowAddLocation(true); }}
+              style={{ padding: 18, borderRadius: 20, border: "1.5px dashed #d4d4dc", background: "#fff", color: "#7C3AED", fontSize: 16, fontWeight: 700, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}>
+              <Plus size={18} /> Add branch
+            </button>
+          </div>
+        </div>
+      </div>
+    )}
+    <div className="location-strip" style={{
       display: "flex",
       alignItems: "center",
       justifyContent: "space-between",
@@ -1143,15 +1228,18 @@ export default function DashboardShell({ children }: { children: React.ReactNode
   // The waiting-room screen runs on a TV: no sidebar, switchers, banners or bottom bar around it.
   const isQueueDisplay = pathname === "/dashboard/queue/display";
 
+  // Phone/tablet tabs. Staff only get the pages ticked in their permissions (same rule as the sidebar);
+  // everything else stays one tap away behind the top bar's menu button.
+  const currentUser = getCurrentUser();
   const bottomTabs = [
-    { href: "/dashboard",             icon: LayoutDashboard, label: "Dashboard"    },
-    { href: "/dashboard/appointments", icon: ClipboardList,   label: "Appointments" },
-    { href: "/dashboard/billing",      icon: CreditCard,      label: "Billing"      },
-    { href: "/dashboard/account",      icon: User,            label: "Account"      },
-  ];
-
-  const leftTabs  = bottomTabs.slice(0, 2);
-  const rightTabs = bottomTabs.slice(2);
+    { href: "/dashboard",              icon: Home,         label: "Home"     },
+    // Bookings opens the day grid (Calendar); it stays lit on the Appointments list too.
+    { href: canAccessHref(currentUser, "/dashboard/calendar") ? "/dashboard/calendar" : "/dashboard/appointments", icon: CalendarDays, label: "Bookings", also: "/dashboard/appointments" },
+    { href: "/dashboard/clients",      icon: Users,        label: "Clients"  },
+    { href: "/dashboard/cash-flow",    icon: Wallet,       label: "Money"    },
+    { href: "/dashboard/payouts",      icon: Banknote,     label: "Payroll"  },
+  ].filter((tab: { href: string; also?: string }) => canAccessHref(currentUser, tab.href));
+  const canSwitchBranch = currentUser?.role === "owner" && getCurrentPlanId() === "premium";
 
   return (
     <div style={{ display: "flex", minHeight: "100vh" }}>
@@ -1215,12 +1303,15 @@ export default function DashboardShell({ children }: { children: React.ReactNode
             </button>
           </div>
         )}
+        {!isFloorPage && !isQueueDisplay && !isPosPage && !isAdmin && (
+          <MobileTopBar onMenu={() => setSidebarOpen(true)} canSwitchBranch={canSwitchBranch} />
+        )}
         {/* Branch switching is an owner/admin-only capability — a manager is
             always pinned to their one assigned branch (server-enforced in
             resolveActor()), so showing them a switcher that can't actually
             move their data anywhere would just be a dead, confusing control.
             Admins have no salon at all, so neither switcher is shown to them. */}
-        {!isFloorPage && !isQueueDisplay && getCurrentUser()?.role === "owner" && getCurrentPlanId() === "premium" && (
+        {!isFloorPage && !isQueueDisplay && canSwitchBranch && (
           <DashboardLocationSwitcher onLocationChange={handleLocationChange} />
         )}
         {!isAdmin && !isFloorPage && !isQueueDisplay && <DashboardSectionSwitcher onSectionChange={handleSectionChange} />}
@@ -1230,43 +1321,13 @@ export default function DashboardShell({ children }: { children: React.ReactNode
       {/* Mobile Bottom Navigation Bar */}
       {!isPosPage && !isAdmin && !isQueueDisplay && (
       <nav className="bottom-nav">
-        {/* Left tabs */}
-        {leftTabs.map((tab) => {
-          const isActive = pathname === tab.href;
+        {bottomTabs.map((tab) => {
+          const isActive = tab.href === "/dashboard" ? pathname === tab.href
+            : [tab.href, "also" in tab ? tab.also : undefined].some((h) => h && (pathname === h || pathname.startsWith(h + "/")));
           return (
-            <Link
-              key={tab.href}
-              href={tab.href}
-              className={`bottom-nav-item ${isActive ? "active" : ""}`}
-            >
-              <tab.icon size={20} />
+            <Link key={tab.href} href={tab.href} className={`bottom-nav-item ${isActive ? "active" : ""}`} aria-current={isActive ? "page" : undefined}>
+              <span className="bottom-nav-icon"><tab.icon size={22} strokeWidth={isActive ? 2.3 : 1.8} /></span>
               <span>{tab.label}</span>
-              {isActive && <div className="bottom-nav-active-dot" />}
-            </Link>
-          );
-        })}
-
-        {/* Center logo badge — opens sidebar */}
-        <button
-          onClick={() => setSidebarOpen(true)}
-          className="bottom-nav-logo-badge"
-          aria-label="Open menu"
-        >
-          <img src="/salon-central-logo.png" alt="Salon Central" />
-        </button>
-
-        {/* Right tabs */}
-        {rightTabs.map((tab) => {
-          const isActive = pathname === tab.href;
-          return (
-            <Link
-              key={tab.href}
-              href={tab.href}
-              className={`bottom-nav-item ${isActive ? "active" : ""}`}
-            >
-              <tab.icon size={20} />
-              <span>{tab.label}</span>
-              {isActive && <div className="bottom-nav-active-dot" />}
             </Link>
           );
         })}
