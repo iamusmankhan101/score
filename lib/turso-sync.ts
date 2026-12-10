@@ -310,6 +310,10 @@ async function retryFetch(url: string, options: RequestInit, label: string, trie
     // 403: this login isn't allowed to save that data (a staff member without the page).
     // Retrying or queueing it can never succeed, so drop it rather than leave it pending forever.
     if (r.status === 403) { console.warn(`[${label}] refused: no permission`); return true; }
+    // 409: this tab holds another account's data (the browser signed in elsewhere).
+    // Drop the write — queueing it would replay it under whoever is signed in — and
+    // reload as the real login.
+    if (r.status === 409) { console.warn(`[${label}] refused: different account`); window.location.replace("/dashboard"); return true; }
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     return true;
   } catch (err) {

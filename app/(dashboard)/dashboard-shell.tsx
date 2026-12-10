@@ -751,6 +751,8 @@ export default function DashboardShell({ children }: { children: React.ReactNode
       last = Date.now();
       const status = await checkServerSession();
       if (cancelled || status === "ok") return;
+      // Another account signed in on this browser: reload as that account.
+      if (status === "switched") { window.location.replace("/dashboard"); return; }
       await signOut();
       router.replace(status === "frozen" ? "/sign-in?error=account_frozen" : "/sign-in?expired=1");
     }
@@ -763,8 +765,12 @@ export default function DashboardShell({ children }: { children: React.ReactNode
     document.addEventListener("visibilitychange", verify);
     window.addEventListener("focus", verify);
     window.addEventListener("pageshow", verify);
+    // Sign-in or sign-out in another tab: follow it now rather than at the next check.
+    const onLoginChange = (e: StorageEvent) => { if (e.key === "werzio_auth_session") window.location.replace("/dashboard"); };
+    window.addEventListener("storage", onLoginChange);
     return () => {
       cancelled = true;
+      window.removeEventListener("storage", onLoginChange);
       window.clearInterval(interval);
       document.removeEventListener("visibilitychange", verify);
       window.removeEventListener("focus", verify);

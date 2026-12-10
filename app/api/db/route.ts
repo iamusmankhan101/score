@@ -225,6 +225,15 @@ async function mergeQueuedPosInvoices(userId: string, stored: unknown[], deleted
  * caller's own salon data (userId/locationId are resolved from the session,
  * not trusted from the query string).
  */
+// The browser sends the salon it believes it's signed in to. One login cookie
+// serves every tab, so a tab still holding salon A after the browser signed in
+// to salon B used to save A's clients and invoices into B (2026-12-10: Misbah's
+// and Arfa's data landed in HNH Prestige). Refuse instead of guessing.
+const wrongAccount = (claimed: unknown, userId: string) =>
+  typeof claimed === "string" && claimed !== "" && claimed !== userId
+    ? Response.json({ error: "This tab is signed in to a different account. Reload the page." }, { status: 409 })
+    : null;
+
 export async function GET(req: NextRequest) {
   const entity = req.nextUrl.searchParams.get("entity");
   const requestedLocationId = req.nextUrl.searchParams.get("locationId") || "main";
@@ -237,6 +246,8 @@ export async function GET(req: NextRequest) {
     const actor = await resolveActor(req, requestedLocationId);
     if (!actor) return Response.json({ error: "Unauthorized" }, { status: 401 });
     const { userId, locationId } = actor;
+    const mismatch = wrongAccount(req.nextUrl.searchParams.get("userId"), userId);
+    if (mismatch) return mismatch;
     if (!mayRead(actor, entity)) return Response.json({ error: "Forbidden" }, { status: 403 });
     await ensureTable();
     const key = storageKey(userId, locationId, entity);
@@ -281,7 +292,7 @@ export async function GET(req: NextRequest) {
  * own userId/locationId (resolved server-side from the session).
  */
 export async function POST(req: NextRequest) {
-  let body: { entity: string; data: unknown[]; locationId?: string };
+  let body: { entity: string; data: unknown[]; locationId?: string; userId?: string };
   try {
     body = await req.json();
   } catch {
@@ -298,6 +309,8 @@ export async function POST(req: NextRequest) {
     const actor = await resolveActor(req, requestedLocationId);
     if (!actor) return Response.json({ error: "Unauthorized" }, { status: 401 });
     const { userId, locationId } = actor;
+    const mismatch = wrongAccount(body.userId, userId);
+    if (mismatch) return mismatch;
     if (!mayWrite(actor, entity)) return Response.json({ error: "Forbidden" }, { status: 403 });
     await ensureTable();
     const key = storageKey(userId, locationId, entity);

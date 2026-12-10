@@ -231,14 +231,24 @@ export async function updateCurrentPassword(currentPassword: string, nextPasswor
  * expired session surfaces as a re-login prompt instead of days of silently
  * un-synced data.
  */
-export async function checkServerSession(): Promise<"ok" | "expired" | "frozen"> {
+export async function checkServerSession(): Promise<"ok" | "expired" | "frozen" | "switched"> {
   if (!canUseStorage()) return "ok";
   try {
     const res = await fetch("/api/auth/user", { cache: "no-store", credentials: "same-origin" });
     if (res.status === 401) return "expired";
-    const data = await res.json() as { ok?: boolean; frozen?: boolean };
+    const data = await res.json() as { ok?: boolean; frozen?: boolean; user?: AuthUser };
     if (data.frozen) return "frozen";
-    return data.ok === true ? "ok" : "expired";
+    if (data.ok !== true) return "expired";
+    // The cookie is the one real login per browser. Signing in to another account
+    // (e.g. staff in one tab, admin in another) changes it under this tab's cached
+    // user, and the two then bounce each other between admin, staff and sign-in.
+    // Follow the cookie instead.
+    if (data.user && data.user.id !== localStorage.getItem(SESSION_KEY)) {
+      localStorage.setItem(SESSION_KEY, data.user.id);
+      localStorage.setItem(`werzio_user_cache_${data.user.id}`, JSON.stringify(data.user));
+      return "switched";
+    }
+    return "ok";
   } catch {
     // Network hiccup, not a session problem — don't force a sign-out for it.
     return "ok";
