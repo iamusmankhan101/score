@@ -25,6 +25,7 @@ import { settleServiceConsumption } from "@/lib/inventory-consumption";
 import { businessTypeOf } from "@/lib/clinic-core";
 import { getLang, startUrdu } from "@/lib/urdu";
 import { daysBetween, todayIso } from "@/lib/pointly/billing";
+import PageSkeleton from "@/components/page-skeleton";
 
 // ─── Notification chime ───────────────────────────────────────────────────────
 
@@ -675,6 +676,8 @@ export default function DashboardShell({ children }: { children: React.ReactNode
   const router   = useRouter();
   const pathname = usePathname();
   const [isReady,    setIsReady]    = useState(false);
+  // Pages show placeholders until the salon's data has downloaded, instead of zeros.
+  const [synced,     setSynced]     = useState(false);
 
   // Urdu mode (sidebar profile menu) — translates whatever renders from here on.
   useEffect(() => {
@@ -902,7 +905,11 @@ export default function DashboardShell({ children }: { children: React.ReactNode
     // it queued in the last session the moment it reconnects.
     startOfflineFlush();
 
+    // Never hold a page back on a slow connection: the local copy shows after 6 s.
+    const showAnyway = window.setTimeout(() => setSynced(true), 6000);
     syncFromDB().then(async () => {
+      window.clearTimeout(showAnyway);
+      setSynced(true);
       await syncLocalDataToDB();
       // Take services performed on any device off service-consumed stock.
       settleServiceConsumption();
@@ -979,6 +986,7 @@ export default function DashboardShell({ children }: { children: React.ReactNode
       })
       .catch(() => { /* fail open */ });
     return () => {
+      window.clearTimeout(showAnyway);
       window.clearInterval(autoSyncTimer);
       document.removeEventListener("visibilitychange", syncOnResume);
       window.removeEventListener("online", syncOnResume);
@@ -1301,7 +1309,7 @@ export default function DashboardShell({ children }: { children: React.ReactNode
           <DashboardLocationSwitcher onLocationChange={handleLocationChange} />
         )}
         {!isAdmin && !isFloorPage && !isQueueDisplay && <DashboardSectionSwitcher onSectionChange={handleSectionChange} />}
-        <div key={`${locationRenderKey}::${sectionRenderKey}`}>{children}</div>
+        <div key={`${locationRenderKey}::${sectionRenderKey}`}>{synced || isAdmin ? children : <PageSkeleton />}</div>
       </main>
 
       {/* Mobile Bottom Navigation Bar */}

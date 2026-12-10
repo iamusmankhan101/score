@@ -1511,3 +1511,17 @@ html[dir="rtl"] main[style*="--sidebar-width"] {
 @supports (height: 100dvh) {
   .pos-polish { height: 100dvh !important; }
 }
+
+/* ── Loading skeletons (components/page-skeleton.tsx) ── */
+@keyframes skeletonShimmer {
+  0% { background-position: 100% 0; }
+  100% { background-position: -100% 0; }
+}
+.skeleton {
+  background: linear-gradient(90deg, #f0eef6 25%, #e6e3ef 37%, #f0eef6 63%);
+  background-size: 200% 100%;
+  animation: skeletonShimmer 1.3s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .skeleton { animation: none; }
+}
