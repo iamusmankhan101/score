@@ -201,6 +201,16 @@ export async function createSalonDataBackup(input: {
 
 export async function backupExistingSalonData(entity: string, userId: string, reason: BackupReason = "before-write"): Promise<string | null> {
   await ensureSalonDataBackupTable();
+  // Each copy is the whole entity blob (e.g. a salon's full client list). One per
+  // save filled Turso's 5 GB free storage inside the 7-day window and blocked
+  // every write, so "before-write" keeps at most one copy per entity per hour.
+  if (reason === "before-write") {
+    const recent = await db.execute({
+      sql: "SELECT 1 FROM salon_data_backups WHERE entity = ? AND reason = 'before-write' AND created_at > ? LIMIT 1",
+      args: [entity, new Date(Date.now() - 60 * 60 * 1000).toISOString()],
+    });
+    if (recent.rows.length > 0) return null;
+  }
   const existing = await db.execute({
     sql: "SELECT data, updated_at FROM salon_data WHERE entity = ?",
     args: [entity],
@@ -497,9 +507,10 @@ export async function restoreSalonBackupBundle(bundleId: string): Promise<Restor
 // "before-account-delete" is the safety net for a destructive action, kept 30
 // days so a mistaken delete can still be undone — but a closed salon's data
 // isn't held forever. Everything else grows unbounded otherwise —
-// "before-write" alone was ~470 rows/week.
+// "before-write" alone was ~470 rows/week, later ~20,000 rows (4.8 GB) a week,
+// which blocked all writes on 2026-12-09; it's now hourly-throttled and kept 3 days.
 const RETENTION_DAYS: Partial<Record<BackupReason, number>> = {
-  "before-write": 7,
+  "before-write": 3,
   "scheduled-snapshot": 7,
   "manual-snapshot": 7,
   "before-account-delete": 30,
