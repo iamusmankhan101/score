@@ -10,7 +10,7 @@
 
 import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
-import { can, resolveActor, type ResolvedActor } from "@/lib/api-auth";
+import { can, resolveActor, wrongAccount, type ResolvedActor } from "@/lib/api-auth";
 import { mergeSalonSettingsSave, settingsForSalon } from "@/lib/whatsapp-credentials";
 import { backupExistingSalonData } from "@/lib/data-backup";
 import { invalidatePublicSalon } from "@/lib/public-salon-cache";
@@ -28,6 +28,8 @@ async function ensureTable() {
 export async function GET(req: NextRequest) {
   const actor = await resolveActor(req);
   if (!actor) return Response.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+  const mismatch = wrongAccount(req.nextUrl.searchParams.get("userId"), actor);
+  if (mismatch) return mismatch;
 
   try {
     await ensureTable();
@@ -103,13 +105,15 @@ export async function POST(req: NextRequest) {
   const actor = await resolveActor(req);
   if (!actor) return Response.json({ ok: false, error: "Unauthorized" }, { status: 401 });
 
-  let body: { data: object };
+  let body: { data: object; userId?: string };
   try {
     body = await req.json();
   } catch {
     return Response.json({ ok: false, error: "Invalid body" }, { status: 400 });
   }
 
+  const mismatch = wrongAccount(body.userId, actor);
+  if (mismatch) return mismatch;
   const { data } = body;
   if (!data) return Response.json({ ok: false, error: "Missing fields" }, { status: 400 });
 

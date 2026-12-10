@@ -42,6 +42,19 @@ export interface ResolvedActor {
 }
 
 /**
+ * The browser sends the salon it believes it's signed in to (`userId`). One login
+ * cookie serves every tab, so a page still holding salon A after the browser signed
+ * in to salon B used to read and save A's data as B's (2026-12-10: Misbah's, Arfa's
+ * and Lounge 8's data landed in HNH Prestige). Returns a 409 to send back when the
+ * claim isn't the signed-in account; null when it matches or nothing was claimed.
+ */
+export function wrongAccount(claimed: unknown, actor: { userId: string }): Response | null {
+  return typeof claimed === "string" && claimed !== "" && claimed !== actor.userId
+    ? Response.json({ ok: false, error: "This page is signed in to a different account. Reload it." }, { status: 409 })
+    : null;
+}
+
+/**
  * Verifies the session cookie and resolves the caller's data scope.
  * Staff are pinned to their salon owner's id and their assigned location.
  * Managers resolve to their owner's id the same way — a manager row has its

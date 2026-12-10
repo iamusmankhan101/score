@@ -81,11 +81,20 @@ export function getUsers(): StoredUser[] {
   }
 }
 
+// The account this page load started as. localStorage is shared by every tab, so a
+// sign-in to another salon in one tab rewrote who every other tab "was" — while
+// their screens still held the first salon's data, which they then saved as the
+// new one's. A page keeps answering as its own account (so the server refuses its
+// saves with 409) until it reloads.
+let pageSessionId: string | null = null;
+
 export function getCurrentUser(): AuthUser | null {
   if (!canUseStorage()) return null;
 
-  const sessionId = localStorage.getItem(SESSION_KEY);
-  if (!sessionId) return null;
+  const latest = localStorage.getItem(SESSION_KEY);
+  if (!latest) return null;
+  pageSessionId ??= latest;
+  const sessionId = pageSessionId;
 
   // First check if user data is cached in localStorage
   const cachedUser = localStorage.getItem(`werzio_user_cache_${sessionId}`);
@@ -243,7 +252,7 @@ export async function checkServerSession(): Promise<"ok" | "expired" | "frozen" 
     // (e.g. staff in one tab, admin in another) changes it under this tab's cached
     // user, and the two then bounce each other between admin, staff and sign-in.
     // Follow the cookie instead.
-    if (data.user && data.user.id !== localStorage.getItem(SESSION_KEY)) {
+    if (data.user && data.user.id !== getCurrentUser()?.id) {
       localStorage.setItem(SESSION_KEY, data.user.id);
       localStorage.setItem(`werzio_user_cache_${data.user.id}`, JSON.stringify(data.user));
       return "switched";

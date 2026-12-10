@@ -10,7 +10,7 @@
 
 import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
-import { resolveActor } from "@/lib/api-auth";
+import { resolveActor, wrongAccount } from "@/lib/api-auth";
 import { backupExistingSalonData } from "@/lib/data-backup";
 
 async function ensureTable() {
@@ -27,6 +27,8 @@ export async function GET(req: NextRequest) {
   const requestedLocationId = req.nextUrl.searchParams.get("locationId") || "main";
   const actor = await resolveActor(req, requestedLocationId);
   if (!actor) return Response.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+  const mismatch = wrongAccount(req.nextUrl.searchParams.get("userId"), actor);
+  if (mismatch) return mismatch;
   const { userId, locationId } = actor;
 
   try {
@@ -44,7 +46,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  let body: { locationId?: string; data: unknown[] };
+  let body: { locationId?: string; userId?: string; data: unknown[] };
   try {
     body = await req.json();
   } catch {
@@ -56,6 +58,8 @@ export async function POST(req: NextRequest) {
 
   const actor = await resolveActor(req, body.locationId || "main");
   if (!actor) return Response.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+  const mismatch = wrongAccount(body.userId, actor);
+  if (mismatch) return mismatch;
   const { userId, locationId } = actor;
 
   try {
