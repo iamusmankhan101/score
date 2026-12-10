@@ -29,7 +29,8 @@
     <img src="/icons/icon-192.png" alt="" />
     <h1>You're offline</h1>
     <p>We couldn't reach Salon Central. Check your connection and try again — your saved notifications will still arrive once you're back online.</p>
-    <button onclick="location.reload()">Try again</button>
+    <!-- A form, not onclick: the CSP (middleware.ts) blocks inline handlers. -->
+    <form method="get"><button type="submit">Try again</button></form>
   </div>
 </body>
 </html>
