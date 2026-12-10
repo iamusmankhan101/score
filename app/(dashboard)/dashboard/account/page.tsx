@@ -12,7 +12,7 @@ import { saveSettings, settingsStore } from "@/lib/settings-store";
 import { DEFAULT_WEEKLY_OFF_DAYS, DEFAULT_PEAK_DAYS, DEFAULT_PEAK_DAY_MULTIPLIER } from "@/lib/attendance";
 import MobilePageHeader from "@/components/mobile-page-header";
 import PageTitle from "@/components/page-title";
-import { getStoredStaff, getStoredClients, saveClients } from "@/lib/storage";
+import { getStoredStaff, saveStaff, getStoredClients, saveClients } from "@/lib/storage";
 import type { Staff, Client } from "@/lib/types";
 import { normalizePhone } from "@/lib/whatsapp-scheduler";
 import { getActiveLocationFilter, getDefaultLocationId, getSalonLocations, updateActiveLocationDetails, type SalonLocation } from "@/lib/locations";
@@ -2302,6 +2302,28 @@ function RolesPermissionsSection() {
   const [savedId, setSavedId] = useState("");
   const [error, setError] = useState("");
   const [fieldErrors, setFieldErrors] = useState<Record<string, { email?: string; password?: string; save?: string }>>({});
+  const [newMember, setNewMember] = useState<{ name: string; phone: string; role: string } | null>(null);
+
+  // Adds the person to the Staff list (same record the Staff page makes), then
+  // their login card below takes the email, password and page permissions.
+  function addStaffMember() {
+    if (!newMember?.name.trim()) return;
+    const colors = ["#8B5CF6", "#f472b6", "#34d399", "#fb923c", "#38bdf8", "#ec4899", "#f59e0b", "#6366f1"];
+    const member: Staff = {
+      id: "s" + Date.now(),
+      name: newMember.name.trim(),
+      phone: newMember.phone.trim(),
+      email: "",
+      role: newMember.role,
+      specialties: [],
+      color: colors[Math.floor(Math.random() * colors.length)],
+      isActive: true,
+    };
+    saveStaff([...getStoredStaff(), member]);
+    setStaffList((current) => [member, ...current]);
+    setDrafts((current) => ({ ...current, ...buildDrafts([member], loginUsers, locations) }));
+    setNewMember(null);
+  }
 
   useEffect(() => {
     const staff = getStoredStaff();
@@ -2438,8 +2460,36 @@ function RolesPermissionsSection() {
             Create staff logins, choose manager/admin-style access, and control which dashboard pages each staff member can open.
           </p>
         </div>
-        <span style={chipStyle}><KeyRound size={13} /> Login access</span>
+        <button type="button" onClick={() => setNewMember(newMember ? null : { name: "", phone: "", role: "junior-stylist" })}
+          style={{ ...chipStyle, border: "none", cursor: "pointer", padding: "9px 14px", fontSize: 12 }}>
+          <Plus size={14} /> Add staff account
+        </button>
       </div>
+
+      {newMember && (
+        <div style={{ border: "1px solid rgba(124,58,237,.25)", borderRadius: 18, padding: 18, background: "#fcfbff", marginBottom: 22 }}>
+          <div style={{ fontWeight: 900, color: "#202033", fontSize: 15, marginBottom: 4 }}>New staff member</div>
+          <div style={{ color: "#8d89a2", fontSize: 12, marginBottom: 14 }}>They&rsquo;re added to your Staff list; set their login email, password and pages in the card that appears below.</div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(190px,1fr))", gap: 12 }}>
+            <Field label="Full Name">
+              <input style={inputStyle} autoFocus value={newMember.name} onChange={(e) => setNewMember({ ...newMember, name: e.target.value })} placeholder="e.g. Ayesha Khan" />
+            </Field>
+            <Field label="Phone">
+              <input style={inputStyle} type="tel" value={newMember.phone} onChange={(e) => setNewMember({ ...newMember, phone: e.target.value })} placeholder="Optional" />
+            </Field>
+            <Field label="Job">
+              <select style={inputStyle} value={newMember.role} onChange={(e) => setNewMember({ ...newMember, role: e.target.value })}>
+                <option value="manager">Manager</option>
+                <option value="receptionist">Receptionist</option>
+                <option value="senior-stylist">Senior stylist</option>
+                <option value="junior-stylist">Junior stylist</option>
+                <option value="trainee">Trainee</option>
+              </select>
+            </Field>
+          </div>
+          <SaveButton label="Add Staff Member" disabled={!newMember.name.trim()} onClick={addStaffMember} />
+        </div>
+      )}
 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(190px,1fr))", gap: 12, marginBottom: 22 }}>
         <div style={{ border: "1px solid #ece9f5", borderRadius: 16, padding: 16, background: "#fbfaff" }}>
@@ -2463,7 +2513,7 @@ function RolesPermissionsSection() {
 
       {staffList.length === 0 ? (
         <div style={{ border: "1px dashed #d9d4e8", borderRadius: 18, padding: 28, textAlign: "center", color: "#8d89a2" }}>
-          Add staff members first, then return here to create their login access.
+          No staff yet. Use &ldquo;Add staff account&rdquo; above to create one.
         </div>
       ) : (
         <div style={{ display: "grid", gap: 16 }}>
