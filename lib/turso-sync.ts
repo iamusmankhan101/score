@@ -46,6 +46,10 @@ export function pruneOtherAccountCaches(currentOwnerId: string): number {
   let removed = 0;
   try {
     for (const key of Object.keys(localStorage)) {
+      // The saved login, not salon data. A staff/manager login is keyed by their own
+      // id (werzio_user_cache_staff_user_…), which ACCOUNT_KEY reads as another
+      // owner's — deleting it logged them out of every page on each sync.
+      if (key.startsWith("werzio_user_cache_")) continue;
       const owner = ACCOUNT_KEY.exec(key)?.[1];
       if (owner && owner !== currentOwnerId) { localStorage.removeItem(key); removed++; }
     }

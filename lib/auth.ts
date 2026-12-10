@@ -252,10 +252,15 @@ export async function checkServerSession(): Promise<"ok" | "expired" | "frozen" 
     // (e.g. staff in one tab, admin in another) changes it under this tab's cached
     // user, and the two then bounce each other between admin, staff and sign-in.
     // Follow the cookie instead.
-    if (data.user && data.user.id !== getCurrentUser()?.id) {
-      localStorage.setItem(SESSION_KEY, data.user.id);
+    // Compare ids, not the cached profile: a missing profile is just rewritten
+    // (reloading for it looped forever once something deleted it each sync).
+    if (data.user) {
+      const mine = pageSessionId ?? localStorage.getItem(SESSION_KEY);
       localStorage.setItem(`werzio_user_cache_${data.user.id}`, JSON.stringify(data.user));
-      return "switched";
+      if (data.user.id !== mine) {
+        localStorage.setItem(SESSION_KEY, data.user.id);
+        return "switched";
+      }
     }
     return "ok";
   } catch {
