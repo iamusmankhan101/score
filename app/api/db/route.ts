@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { can, resolveActor, wrongAccount, type ResolvedActor } from "@/lib/api-auth";
 import { backupExistingSalonData, saveDeletedCopies } from "@/lib/data-backup";
 import { invalidatePublicSalon } from "@/lib/public-salon-cache";
+import { jsonWithEtag } from "@/lib/etag";
 
 const DELETED_RECORDS_ENTITY = "deleted_records";
 
@@ -249,7 +250,7 @@ export async function GET(req: NextRequest) {
     ]);
     const raw = result.rows.length === 0 ? [] : JSON.parse(result.rows[0].data as string) as unknown[];
     const list = Array.isArray(raw) ? raw : [];
-    if (entity === DELETED_RECORDS_ENTITY) return Response.json(list);
+    if (entity === DELETED_RECORDS_ENTITY) return jsonWithEtag(req, list);
 
     const stored = deletedIds.size === 0
       ? list
@@ -268,7 +269,8 @@ export async function GET(req: NextRequest) {
         args: [key, JSON.stringify(merged), new Date().toISOString()],
       });
     }
-    return Response.json(entity === "staff" && !seesPay(actor) ? withoutPay(merged) : merged);
+    // ETag on the final body: an unchanged list goes back as an empty 304 (see lib/etag.ts).
+    return jsonWithEtag(req, entity === "staff" && !seesPay(actor) ? withoutPay(merged) : merged);
   } catch (err) {
     console.error("[db] GET error:", err);
     return Response.json([]);
