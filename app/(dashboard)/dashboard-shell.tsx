@@ -967,9 +967,13 @@ export default function DashboardShell({ children }: { children: React.ReactNode
         autoSyncRunning = false;
       }
     };
-    const autoSyncTimer = window.setInterval(() => { void autoSync(); }, 60_000);
+    // Every 5 min, not every minute: each tick re-downloads every entity in full
+    // (~28 requests), which blew through Vercel's Fast Origin Transfer quota.
+    // Resume/online syncs below and the 15 s new-booking poll keep it feeling live.
+    // ponytail: full re-download per tick; send "unchanged" (304 via updated_at) to cut transfer further.
+    const autoSyncTimer = window.setInterval(() => { void autoSync(); }, 5 * 60_000);
     // Installed PWAs commonly resume without a full page reload. Sync as soon
-    // as the app becomes usable again instead of waiting for the next minute.
+    // as the app becomes usable again instead of waiting for the next tick.
     const syncOnResume = () => { void autoSync(); };
     document.addEventListener("visibilitychange", syncOnResume);
     window.addEventListener("online", syncOnResume);
