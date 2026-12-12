@@ -13,6 +13,7 @@ const ALL_PERMISSION_KEYS = new Set([
   "account", "billing",
   "medical", "consent-forms", "leads", "rooms", "aftercare", "waitlist", "clinic-reports",
   "lab-orders", "medical-documents", "quotations", "purchase-orders",
+  "prescriptions", "queue", "cash-closing",
   "delete",
 ]);
 
@@ -80,7 +81,8 @@ export async function POST(req: NextRequest) {
 
   const isManager = body.role === "manager";
   const requestedPermissions = Array.isArray(body.permissions)
-    ? body.permissions.filter((permission) => ALL_PERMISSION_KEYS.has(permission))
+    // "home:<page>" is the login's default screen (see homePath in lib/auth.ts)
+    ? body.permissions.filter((permission) => ALL_PERMISSION_KEYS.has(permission.startsWith("home:") ? permission.slice(5) : permission))
     : STAFF_PERMISSIONS;
   const permissions = isManager
     ? MANAGER_PERMISSIONS

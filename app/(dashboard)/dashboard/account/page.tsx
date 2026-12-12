@@ -2365,9 +2365,16 @@ function RolesPermissionsSection() {
     if (!draft) return;
     const hasPermission = draft.permissions.includes(permission);
     const next = hasPermission
-      ? draft.permissions.filter((item) => item !== permission)
+      ? draft.permissions.filter((item) => item !== permission && item !== `home:${permission}`) // unticking the default screen resets it
       : [...draft.permissions, permission];
     updateDraft(staffId, { permissions: Array.from(new Set(next)) });
+  }
+
+  /** Default screen after login, kept as a "home:<page>" entry in permissions (see homePath in lib/auth.ts). */
+  function setHome(staffId: string, page: string) {
+    const draft = drafts[staffId];
+    if (!draft) return;
+    updateDraft(staffId, { permissions: [...draft.permissions.filter((p) => !p.startsWith("home:")), ...(page ? [`home:${page}`] : [])] });
   }
 
   async function saveAccess(member: Staff) {
@@ -2511,12 +2518,21 @@ function RolesPermissionsSection() {
                     <div style={{ color: "#29263d", fontSize: 12, fontWeight: 900, letterSpacing: ".04em", textTransform: "uppercase" }}>Page permissions</div>
                     {isManager && <span style={{ color: "#059669", fontSize: 12, fontWeight: 800 }}>Full access enabled</span>}
                     {!isManager && (
+                      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "flex-end" }}>
+                      <select aria-label="Default screen after login" value={draft.permissions.find((p) => p.startsWith("home:"))?.slice(5) ?? ""}
+                        onChange={(e) => setHome(member.id, e.target.value)}
+                        style={{ ...inputStyle, width: "auto", padding: "6px 10px", fontSize: 12 }}>
+                        <option value="">Opens on: {draft.permissions.includes("dashboard") ? "Dashboard" : "first allowed page"}</option>
+                        {PERMISSION_OPTIONS.filter((o) => o.key !== "dashboard" && !["medical", "prescriptions", "delete"].includes(o.key) && draft.permissions.includes(o.key))
+                          .map((o) => <option key={o.key} value={o.key}>Opens on: {o.label}</option>)}
+                      </select>
                       <select aria-label="Apply a role preset" value=""
                         onChange={(e) => { const p = ROLE_PRESETS.find((x) => x.label === e.target.value); if (p) updateDraft(member.id, { permissions: [...p.permissions] }); }}
                         style={{ ...inputStyle, width: "auto", padding: "6px 10px", fontSize: 12 }}>
                         <option value="">Apply preset…</option>
                         {ROLE_PRESETS.map((p) => <option key={p.label}>{p.label}</option>)}
                       </select>
+                      </div>
                     )}
                   </div>
                   <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(150px,1fr))", gap: 8, opacity: isManager ? 0.45 : 1 }}>

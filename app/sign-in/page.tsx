@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { ArrowLeft, ArrowRight, Eye, EyeOff, LockKeyhole, Mail, ShieldCheck, Users } from "lucide-react";
 import CodeInput from "@/components/code-input";
-import { getCurrentUser } from "@/lib/auth";
+import { getCurrentUser, homePath, type AuthUser } from "@/lib/auth";
 import styles from "../auth.module.css";
 
 // Sign-in diagnostics (see lib/signin-log.ts). sendBeacon survives the page
@@ -45,7 +45,7 @@ function finishSignIn(user: SignedInUser) {
   // silently reuse that stale result; a full document load (same as a
   // manual refresh, which is why that "fixes" it) re-runs middleware
   // against the cookie that was just set.
-  window.location.href = safeNextPath() ?? "/dashboard";
+  window.location.href = safeNextPath() ?? homePath(user as unknown as AuthUser);
 }
 
 export default function SignInPage() {
@@ -75,7 +75,7 @@ export default function SignInPage() {
   }, []);
 
   useEffect(() => {
-    if (getCurrentUser()) router.replace(safeNextPath() ?? "/dashboard");
+    if (getCurrentUser()) router.replace(safeNextPath() ?? homePath(getCurrentUser()));
 
     queueMicrotask(() => {
       const params = new URLSearchParams(window.location.search);

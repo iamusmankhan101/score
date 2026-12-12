@@ -332,6 +332,16 @@ export function hasPermission(permission: string): boolean {
 }
 
 /**
+ * Where a user lands after signing in. A staff login can have a default screen, stored as a
+ * "home:<page>" entry in its permissions (no extra DB column); it only counts while that page is ticked.
+ */
+export function homePath(user: AuthUser | null): string {
+  const perms = user?.role === "staff" ? user.permissions ?? [] : [];
+  const home = perms.find((p) => p.startsWith("home:"))?.slice(5);
+  return home && (perms.includes(home) || perms.includes("*")) ? `/dashboard/${home}` : "/dashboard";
+}
+
+/**
  * Get all permissions for the current user.
  * Returns all page permissions for owner/admin/manager, or specific permissions for staff.
  */
