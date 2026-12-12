@@ -9,7 +9,7 @@ import type { WaLogEntry } from "@/lib/whatsapp-scheduler";
 import Sidebar from "@/components/sidebar";
 import FloorTopBar from "@/components/floor-top-bar";
 import OfflineStatus from "@/components/offline-status";
-import { getCurrentUser, checkServerSession, signOut, type AuthUser } from "@/lib/auth";
+import { getCurrentUser, checkServerSession, signOut, homePath, type AuthUser } from "@/lib/auth";
 import { applyAppearanceSettings, SETTINGS_CHANGED_EVENT, reloadSettings, settingsStore } from "@/lib/settings-store";
 import { runWhatsAppScheduler } from "@/lib/whatsapp-scheduler";
 import { flushPendingWrites, startOfflineFlush, syncFromDB, syncLocalDataToDB } from "@/lib/turso-sync";
@@ -774,9 +774,13 @@ export default function DashboardShell({ children }: { children: React.ReactNode
           // Dashboard can be unticked too: such staff land on their first allowed page instead
           // ("medical", "prescriptions" and "delete" are permissions, not pages).
           if (key === "dashboard" && !permissions.includes("*") && !permissions.includes("dashboard")) {
-            const home = permissions.find((p) => !["medical", "prescriptions", "delete"].includes(p));
+            const def = homePath(user);
+            const home = def !== "/dashboard" ? def : (() => {
+              const first = permissions.find((p) => !p.includes(":") && !["medical", "prescriptions", "delete"].includes(p));
+              return first && `/dashboard/${first}`;
+            })();
             if (home) {
-              router.replace(`/dashboard/${home}`);
+              router.replace(home);
               return;
             }
           }
