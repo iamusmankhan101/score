@@ -2362,12 +2362,12 @@ function RolesPermissionsSection() {
 
   function togglePermission(staffId: string, permission: string) {
     const draft = drafts[staffId];
-    if (!draft || permission === "dashboard") return;
+    if (!draft) return;
     const hasPermission = draft.permissions.includes(permission);
     const next = hasPermission
       ? draft.permissions.filter((item) => item !== permission)
       : [...draft.permissions, permission];
-    updateDraft(staffId, { permissions: Array.from(new Set(["dashboard", ...next])) });
+    updateDraft(staffId, { permissions: Array.from(new Set(next)) });
   }
 
   async function saveAccess(member: Staff) {
@@ -2522,7 +2522,7 @@ function RolesPermissionsSection() {
                   <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(150px,1fr))", gap: 8, opacity: isManager ? 0.45 : 1 }}>
                     {PERMISSION_OPTIONS.map((permission) => {
                       const checked = isManager || draft.permissions.includes(permission.key);
-                      const locked = isManager || permission.key === "dashboard";
+                      const locked = isManager;
                       return (
                         <button
                           key={permission.key}

@@ -771,6 +771,15 @@ export default function DashboardShell({ children }: { children: React.ReactNode
           // Never bounce /dashboard to itself — the path wouldn't change, so this effect
           // wouldn't run again and the loading screen would never clear.
           const permissions = user.permissions || [];
+          // Dashboard can be unticked too: such staff land on their first allowed page instead
+          // ("medical", "prescriptions" and "delete" are permissions, not pages).
+          if (key === "dashboard" && !permissions.includes("*") && !permissions.includes("dashboard")) {
+            const home = permissions.find((p) => !["medical", "prescriptions", "delete"].includes(p));
+            if (home) {
+              router.replace(`/dashboard/${home}`);
+              return;
+            }
+          }
           if (key !== "dashboard" && !permissions.includes("*") && !permissions.includes(key)) {
             router.replace("/dashboard");
             return;
