@@ -84,7 +84,7 @@ export async function POST(req: NextRequest) {
     : STAFF_PERMISSIONS;
   const permissions = isManager
     ? MANAGER_PERMISSIONS
-    : Array.from(new Set(["dashboard", ...requestedPermissions]));
+    : Array.from(new Set(requestedPermissions));
 
   try {
     const user = await upsertStaffUser({
